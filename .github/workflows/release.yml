@@ -90,6 +90,7 @@ jobs:
 
           release_subject_pattern='^chore\(release\): publish (a new )?release version'
           release_subject_pattern+='( \(#[0-9]+\))?$'
+          editor_version="$(node -p "require('./packages/editor/package.json').version")"
           changeset_file=''
           requires_release=false
 
@@ -109,6 +110,12 @@ jobs:
           fi
 
           if [ "${release_commit_in_history}" = true ]; then
+            editor_published_version="$(npm view "@wangeditor-next/editor@${editor_version}" version 2>/dev/null || true)"
+            if [ "${editor_published_version}" != "${editor_version}" ]; then
+              all_release_packages_published=false
+              echo "@wangeditor-next/editor@${editor_version} is not published on npm."
+            fi
+
             release_packages="$(node - <<'NODE'
           const config = require('./.changeset/config.json')
 
@@ -122,6 +129,12 @@ jobs:
           }
           NODE
             )"
+            release_package_count="$(printf '%s\n' "${release_packages}" | grep -c . || true)"
+
+            if [ "${release_package_count}" = 0 ]; then
+              all_release_packages_published=false
+              echo 'No fixed-group packages were resolved for release verification.'
+            fi
 
             while IFS=$'\t' read -r package_name package_version; do
               [ -z "${package_name}" ] && continue
@@ -133,6 +146,8 @@ jobs:
               fi
             done <<< "${release_packages}"
           fi
+
+          echo "Release detection: commit=${release_commit_in_history}, all_packages_published=${all_release_packages_published}"
 
           if [ -n "${changeset_file}" ] || \
             { [ "${all_release_packages_published}" = false ] && [ "${release_commit_in_history}" = true ]; }; then
