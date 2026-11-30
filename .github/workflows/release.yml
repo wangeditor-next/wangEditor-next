@@ -91,14 +91,6 @@ jobs:
           release_subject_pattern='^chore\(release\): publish (a new )?release version'
           release_subject_pattern+='( \(#[0-9]+\))?$'
           editor_version="$(node -p "require('./packages/editor/package.json').version")"
-          editor_release_tag="@wangeditor-next/editor@${editor_version}"
-          release_subject="$(git log -1 --format=%s)"
-          if ! git show-ref --tags --verify --quiet "refs/tags/${editor_release_tag}" && \
-            git log -20 --format=%s | grep -Eq "${release_subject_pattern}"; then
-            # A merge commit may hide the Changesets release commit in either
-            # parent history. Only retry while the editor package tag is absent.
-            release_subject='chore(release): publish a new release version'
-          fi
           changeset_file=''
           requires_release=false
 
@@ -107,9 +99,18 @@ jobs:
               -print -quit)"
           fi
 
-          if [ -n "${changeset_file}" ]; then
-            requires_release=true
-          elif [[ "${release_subject}" =~ ${release_subject_pattern} ]]; then
+          # The release PR merge updates package.json before this push. Check
+          # npm directly so a skipped release job can be retried safely when
+          # the version exists in git but has not reached the registry.
+          published_version="$(npm view "@wangeditor-next/editor@${editor_version}" version 2>/dev/null || true)"
+          release_commit_in_history=false
+
+          if git log -20 --format=%s | grep -Eq "${release_subject_pattern}"; then
+            release_commit_in_history=true
+          fi
+
+          if [ -n "${changeset_file}" ] || \
+            { [ "${published_version}" != "${editor_version}" ] && [ "${release_commit_in_history}" = true ]; }; then
             requires_release=true
           fi
 
