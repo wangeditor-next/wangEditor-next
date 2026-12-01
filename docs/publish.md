@@ -98,6 +98,8 @@ editor 版本仍为 npm `latest` 时触发，避免修复历史 Release 时回�
 
 ## Release trigger verification
 
-The release workflow runs its validation on every push to `master`. It starts the publish job when a pending Changeset exists or when any package in the configured Changesets `fixed` groups is missing from npm and a Changesets release commit is present in recent history. This allows a merged release commit to retry after a skipped or partially completed publish job without republishing an already published version.
+The release workflow runs its validation on every push to `master`. It starts the publish job when a pending Changeset exists or when any public package in the configured Changesets `fixed` groups is missing from npm. Source tags are checked for provenance diagnostics. A missing source tag after npm already contains the package does not start another publish attempt. Repair that tag through the documented release provenance procedure.
+
+If the fixed-group configuration resolves no public packages, validation fails explicitly and requires configuration repair before publishing can continue.
 
 When a release commit has updated package versions but npm still reports the previous version, inspect the `Release` workflow run. The `Release` job must be present and completed. A successful validation job with a skipped `Release` job means npm publishing did not run.
