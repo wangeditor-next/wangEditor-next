@@ -26,11 +26,17 @@ flags remain accepted, and the Vue editor adapter uses runtime helpers and compo
 declarations available in Vue 3.0.
 
 **Deferred:** Uppy 6 changes direct utility/plugin integrations and Companion authentication;
-i18next 26 changes the upstream API/type contract exposed by the editor's translation API.
-Neither upgrade is required for this maintenance release. Uppy remains at 5.x in the full
-editor, and i18next remains at 23.x. Modular Uppy 2 integration remains supported under the
-existing per-package minimums. This does not promise that arbitrary third-party Uppy plugins
-work across different Uppy majors.
+Uppy remains at 5.x in the full editor. This does not promise that arbitrary third-party Uppy
+plugins work across different Uppy majors.
+
+`@wangeditor-next/core` now depends on i18next `^26.3.4`: the 23.x line has no release that
+fixes the `deepExtend` recursion advisory. To keep that major upgrade from reshaping the
+published type contract, the exported `t` is declared with the editor's own `I18nTranslate`
+interface instead of i18next's `TFunction`, so future i18next majors no longer leak into
+`@wangeditor-next/core` declarations. `t(key)`, `t(key, options)` and
+`t(key, defaultValue, options)` are typed; the i18next-23-only overloads (array keys,
+`returnObjects` result typing and other generic forms) are no longer described, so consumers
+that used them need an explicit cast.
 
 Nano ID's peer range is retained for API compatibility, not as a security recommendation.
 Modular applications should resolve Nano ID 5.1.16 or newer for the invalid-size and integer
