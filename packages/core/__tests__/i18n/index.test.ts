@@ -30,8 +30,9 @@ describe('i18n', () => {
   })
 
   it('supports options and default value', () => {
-    expect(t('module1.missing', {})).toBe('module1.missing')
-    expect(t('module1.missing', 'fallback')).toBe('fallback')
-    expect(t('module1.hello', 'fallback', {})).toBe('hello')
+    expect(t('module1.missing', { lng: 'en' })).toBe('module1.missing')
+    expect(t('module1.missing', 'fallback', { lng: 'en' })).toBe('fallback')
+    expect(t('module1.hello', 'fallback', { lng: 'en' })).toBe('hello')
+    expect(t('module1.hello', 'fallback', { lng: 'zh-CN' })).toBe('你好')
   })
 })

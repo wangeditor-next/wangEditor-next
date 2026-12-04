@@ -29,14 +29,12 @@ declarations available in Vue 3.0.
 Uppy remains at 5.x in the full editor. This does not promise that arbitrary third-party Uppy
 plugins work across different Uppy majors.
 
-`@wangeditor-next/core` now depends on i18next `^26.3.4`: the 23.x line has no release that
-fixes the `deepExtend` recursion advisory. To keep that major upgrade from reshaping the
-published type contract, the exported `t` is declared with the editor's own `I18nTranslate`
-interface instead of i18next's `TFunction`, so future i18next majors no longer leak into
-`@wangeditor-next/core` declarations. `t(key)`, `t(key, options)` and
-`t(key, defaultValue, options)` are typed; the i18next-23-only overloads (array keys,
-`returnObjects` result typing and other generic forms) are no longer described, so consumers
-that used them need an explicit cast.
+`@wangeditor-next/core` depends on i18next `^26.3.4`, the first release that fixes the
+`deepExtend` recursion advisory; the 23.x line has no patched release, so this major is
+required. The exported `t` continues to derive its declaration from `i18next.t`, and the
+consumer call forms (`t(key)`, `t(key, options)`, `t(key, defaultValue, options)` and array
+keys) were verified to type-check against both i18next 23 and 26 typings. No consumer-side
+changes are required.
 
 Nano ID's peer range is retained for API compatibility, not as a security recommendation.
 Modular applications should resolve Nano ID 5.1.16 or newer for the invalid-size and integer

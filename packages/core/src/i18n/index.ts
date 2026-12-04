@@ -50,21 +50,8 @@ export function i18nListenLanguage(callback: (lng: string) => void) {
 }
 
 /**
- * 翻译函数签名
- *
- * 显式声明对外暴露的签名，避免 i18next 内部的 `TFunction` 泛型进入本包的公开类型声明：
- * 该泛型会随 i18next 主版本变化（例如 26 引入的 `TFunctionSignature` 分发），
- * 使用方仅升级核心包就会遇到类型检查差异。运行时仍由 i18next 提供翻译能力。
- */
-export interface I18nTranslate {
-  (key: string): string
-  (key: string, options: Record<string, unknown>): string
-  (key: string, defaultValue: string, options?: Record<string, unknown>): string
-}
-
-/**
  * 翻译
  */
-export const t: I18nTranslate = i18next.t.bind(i18next) as unknown as I18nTranslate
+export const t = i18next.t.bind(i18next)
 
 export default i18next

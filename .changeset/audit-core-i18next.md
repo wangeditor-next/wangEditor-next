@@ -1,13 +1,9 @@
 ---
-'@wangeditor-next/core': minor
+'@wangeditor-next/core': patch
 ---
 
-Upgrade the `i18next` dependency to `^26.3.4`, the first release that fixes the `deepExtend`
-recursion advisory (no 23.x release is patched).
-
-The exported `t` is now declared with the editor's own `I18nTranslate` interface instead of the
-type inferred from `i18next.t`, so i18next's `TFunction` generics no longer leak into
-`@wangeditor-next/core` declarations and future i18next majors cannot reshape them. `t(key)`,
-`t(key, options)` and `t(key, defaultValue, options)` stay typed; the i18next-23-only overloads
-(array keys, `returnObjects` result typing and other generic forms) are no longer described and
-need an explicit cast. Translation runtime behavior is unchanged.
+Upgrade `i18next` from ^23.0.0 to ^26.3.4 to drop the vulnerable `deepExtend` implementation
+(GHSA-6jcc-5g8w-32mx); the 23.x line has no patched release. The editor-facing i18n API is
+unchanged, and the exported `t` keeps deriving its type from `i18next.t`. Consumer call forms
+(`t(key)`, `t(key, options)`, `t(key, defaultValue, options)` and array keys) were verified to
+type-check against both i18next 23 and 26 typings, so no consumer-side changes are required.
