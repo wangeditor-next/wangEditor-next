@@ -1,5 +1,11 @@
 # @wangeditor-next/editor-for-vue
 
+## 6.7.2
+
+### Patch Changes
+
+- @wangeditor-next/editor@6.7.2
+
 ## 6.7.1
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # Change Log
 
+## 6.7.2
+
+### Patch Changes
+
+- 39aeabf: fix(table): serialize rectangular table selections for Copy/Cut and keep the Cut source when the transfer cannot be verified
+- Updated dependencies [c2f4f4b]
+- Updated dependencies [39aeabf]
+  - @wangeditor-next/core@6.7.2
+
 ## 6.7.1
 
 ### Patch Changes

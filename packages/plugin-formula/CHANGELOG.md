@@ -1,5 +1,12 @@
 # @wangeditor-next/plugin-formula
 
+## 6.7.2
+
+### Patch Changes
+
+- c2f4f4b: Upgrade the `katex` devDependency to ^0.19.1 and widen the `katex` peer range to `^0.16.0 || >=0.18.2 <0.18.11 || ^0.19.0`. Version 0.18.11 is deprecated upstream ("Accidentally published with breaking changes") and is excluded explicitly, while 0.16.x and 0.18.2-0.18.10 stay accepted so existing consumers do not hit new peer conflicts.
+  - @wangeditor-next/editor@6.7.2
+
 ## 6.7.1
 
 ### Patch Changes
