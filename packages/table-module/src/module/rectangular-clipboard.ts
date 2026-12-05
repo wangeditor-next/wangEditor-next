@@ -48,6 +48,7 @@ interface NativeSelection {
 }
 
 interface Stage {
+  editor: IDomEditor
   context: IClipboardFragmentContext
   payload: Payload
   selection: Range
@@ -64,6 +65,7 @@ interface Stage {
 const FRAGMENT_TYPE = 'application/x-slate-fragment'
 const REQUIRED_TYPES = [FRAGMENT_TYPE, 'text/html', 'text/plain'] as const
 const INSTALLED = new WeakSet<IDomEditor>()
+const PENDING = new WeakMap<object, Stage>()
 
 function getTable(editor: IDomEditor, point: { path: Path }): TableElement | undefined {
   const node = editor.children[point.path[0]]
@@ -215,7 +217,12 @@ function snapshot(editor: IDomEditor, matrix: Matrix, selection: Range, table: T
 }
 
 function field(cell: TableCellElement): string {
-  const value = cell.children.map(block => Node.string(block)).join('\n')
+  const value = cell.children.reduce<string>((text, child, index) => {
+    const previous = cell.children[index - 1]
+    const separator = index > 0 && !(Text.isText(child) && Text.isText(previous)) ? '\n' : ''
+
+    return text + separator + Node.string(child)
+  }, '')
 
   return /["\t\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
 }
@@ -268,7 +275,17 @@ function projectTable(rectangle: Rectangle): TableElement {
     }
     return projectedRow
   })
-  const table: TableElement = { type: 'table', width: 'auto', children: rows }
+  const table: TableElement = {
+    type: 'table',
+    width: 'auto',
+    children: rows,
+    backgroundColor: rectangle.table.backgroundColor,
+    borderWidth: rectangle.table.borderWidth,
+    borderStyle: rectangle.table.borderStyle,
+    borderColor: rectangle.table.borderColor,
+    textAlign: rectangle.table.textAlign,
+    verticalAlign: rectangle.table.verticalAlign,
+  }
 
   if (usableWidths) { table.columnWidths = usableWidths }
 
@@ -302,7 +319,7 @@ function preparePayload(editor: IDomEditor, rectangle: Rectangle): Payload {
   if (template.content.childNodes.length !== 1 || !element || element.tagName !== 'TABLE'
     || element.rows.length !== table.children.length
     || Array.from(element.rows).some((row, i) => row.cells.length !== table.children[i].children.length)
-    || element.querySelector('table,button,input,textarea,[data-slate-editor],[data-slate-node],[data-slate-fragment]')) {
+    || element.querySelector('table,[data-slate-editor],[data-slate-node],[data-slate-fragment]')) {
     throw new Error('Semantic export did not produce the selected rectangle')
   }
 
@@ -463,7 +480,7 @@ function prepareRectangle(
     context.skipWrite = true
     context.cancel = true
     context.error = new Error('Nested clipboard fragment write')
-    existing.context.cancel = true
+    if (existing.editor === editor) { existing.context.cancel = true }
     return
   }
 
@@ -526,6 +543,7 @@ function prepareRectangle(
     }
 
     pending.set(context.data, {
+      editor,
       context,
       payload,
       selection,
@@ -550,7 +568,6 @@ export function withRectangularClipboard<T extends IDomEditor>(editor: T): T {
   if (INSTALLED.has(editor)) { return editor }
   INSTALLED.add(editor)
 
-  const pending = new WeakMap<object, Stage>()
   const shapes = new WeakMap<TableElement['children'], boolean>()
   const selections = new WeakMap<Matrix, Path>()
   const { apply, setFragmentData } = editor
@@ -573,10 +590,10 @@ export function withRectangularClipboard<T extends IDomEditor>(editor: T): T {
   }
 
   editor.setFragmentData = data => {
-    const stage = pending.get(data)
+    const stage = PENDING.get(data)
 
     // Drag and ordinary direct calls keep the original delegate untouched.
-    if (!stage) { return setFragmentData.call(editor, data) }
+    if (!stage || stage.editor !== editor) { return setFragmentData.call(editor, data) }
 
     stage.payload.forEach((value, type) => {
       data.setData(type, value)
@@ -586,7 +603,7 @@ export function withRectangularClipboard<T extends IDomEditor>(editor: T): T {
   if (typeof editor.on !== 'function') { return editor }
 
   editor.on(ClipboardFragmentEvents.BEFORE_WRITE, (context: IClipboardFragmentContext) => {
-    prepareRectangle(editor, context, pending, shapes, selections)
+    prepareRectangle(editor, context, PENDING, shapes, selections)
   })
 
   return editor

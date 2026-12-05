@@ -578,6 +578,19 @@ function withTable<T extends IDomEditor>(editor: T): T {
           return
         }
 
+        const cell = Node.get(newEditor, cellPath)
+        const onlyChild = SlateElement.isElement(cell) && cell.children.length === 1
+          ? cell.children[0]
+          : null
+
+        // A cell containing only a void block has a collapsed Slate range.
+        // deleteFragment cannot remove that block, so clear the child directly
+        // and let the table normalizer insert the required empty paragraph.
+        if (onlyChild && SlateElement.isElement(onlyChild) && newEditor.isVoid(onlyChild)) {
+          Transforms.removeNodes(newEditor, { at: cellPath.concat(0) })
+          return
+        }
+
         const start = Editor.start(newEditor, cellPath)
         const end = Editor.end(newEditor, cellPath)
 

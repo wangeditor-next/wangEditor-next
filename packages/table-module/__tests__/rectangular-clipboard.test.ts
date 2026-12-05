@@ -25,6 +25,7 @@ interface TableOptions {
   rowHeights?: number[]
   columnWidths?: number[]
   caption?: string
+  tableStyles?: Record<string, string>
   config?: Record<string, unknown>
 }
 
@@ -34,6 +35,7 @@ function createTableEditor(options: TableOptions = {}) {
     {
       type: 'table',
       width: 'auto',
+      ...(options.tableStyles || {}),
       caption: options.caption || 'CAP',
       columnWidths: options.columnWidths || [100, 200],
       children: cells.map((row, r) => ({
@@ -196,6 +198,58 @@ describe('rectangular table clipboard', () => {
     expect(clipboard.getData('text/html')).toContain('class="w-e-table-layout-fixed"')
   })
 
+  it('preserves table-level semantic styles in the projected fragment and HTML', () => {
+    const editor = createTableEditor({
+      tableStyles: {
+        borderStyle: 'dashed',
+        borderColor: '#123456',
+        borderWidth: '2',
+        backgroundColor: '#f0f0f0',
+      },
+    })
+
+    selectRectangle(editor, 0, 0, 1, 0)
+
+    const clipboard = createClipboard()
+
+    expect(writeClipboardFragment(editor, clipboard, 'copy').cancel).toBe(false)
+
+    const fragment = decodeFragment(clipboard.getData('application/x-slate-fragment'))
+
+    expect(fragment[0]).toMatchObject({
+      borderStyle: 'dashed',
+      borderColor: '#123456',
+      borderWidth: '2',
+      backgroundColor: '#f0f0f0',
+    })
+    expect(clipboard.getData('text/html')).toContain('background-color: rgb(240, 240, 240)')
+    expect(clipboard.getData('text/html')).toContain('border-style: dashed')
+  })
+
+  it('allows semantic form controls emitted by registered exporters', () => {
+    const editor = createTableEditor({
+      cellChildren: [
+        [
+          [{ type: 'todo', checked: true, children: [{ text: 'Task' }] } as any],
+          [{ type: 'paragraph', children: [{ text: 'B' }] }],
+        ],
+        [
+          [{ type: 'paragraph', children: [{ text: 'C' }] }],
+          [{ type: 'paragraph', children: [{ text: 'D' }] }],
+        ],
+      ],
+    })
+
+    selectRectangle(editor, 0, 0, 1, 0)
+
+    const clipboard = createClipboard()
+    const result = writeClipboardFragment(editor, clipboard, 'copy')
+
+    expect(result.cancel).toBe(false)
+    expect(clipboard.getData('text/html')).toContain('type="checkbox"')
+    expect(clipboard.getData('text/plain')).toBe('Task\nC')
+  })
+
   it('tolerates character offsets inside the selected cells', () => {
     const editor = createTableEditor()
 
@@ -258,6 +312,22 @@ describe('rectangular table clipboard', () => {
     // The multi-line field is quoted; the next cell follows on a real newline.
     expect(clipboard.getData('text/plain')).toBe('"bold plain\nsecond"\nC')
     expect(clipboard.getData('text/html')).toContain('<strong>bold</strong>')
+  })
+
+  it('concatenates adjacent legacy text leaves in plain-text fields', () => {
+    const editor = createTableEditor({
+      cellChildren: [
+        [[{ text: 'hel', bold: true }, { text: 'lo' }] as any, [{ type: 'paragraph', children: [{ text: 'B' }] }]],
+        [[{ type: 'paragraph', children: [{ text: 'C' }] }], [{ type: 'paragraph', children: [{ text: 'D' }] }]],
+      ],
+    })
+
+    selectRectangle(editor, 0, 0, 1, 0)
+
+    const clipboard = createClipboard()
+
+    expect(writeClipboardFragment(editor, clipboard, 'copy').cancel).toBe(false)
+    expect(clipboard.getData('text/plain')).toBe('hello\nC')
   })
 
   it('keeps the single-cell flow on the default writer', () => {
@@ -427,11 +497,45 @@ describe('rectangular table clipboard', () => {
     expect(original).toHaveBeenCalledWith(data)
   })
 
+  it('clears a selected cell whose only child is a void block on Cut', () => {
+    const editor = createTableEditor({
+      cellChildren: [
+        [
+          [{
+            type: 'video',
+            src: 'https://example.com/table.mp4',
+            poster: '',
+            width: '320',
+            height: '180',
+            children: [{ text: '' }],
+          } as any],
+          [{ type: 'paragraph', children: [{ text: 'B' }] }],
+        ],
+        [
+          [{ type: 'paragraph', children: [{ text: 'C' }] }],
+          [{ type: 'paragraph', children: [{ text: 'D' }] }],
+        ],
+      ],
+    })
+    const clipboard = createClipboard()
+
+    selectRectangle(editor, 0, 0, 1, 0)
+    const result = runCut(editor, clipboard)
+
+    expect(result.cancel).toBe(false)
+    expect(clipboard.getData('text/html')).toContain('data-w-e-type="video"')
+    const cell = Node.get(editor, [0, 0, 0]) as any
+
+    expect(cell.children.map((node: any) => node.type)).toEqual(['paragraph'])
+    expect((Node.get(editor, [0, 1, 0]) as any).children[0].type).toBe('paragraph')
+  })
+
   describe('R0 fault matrix', () => {
     const failures: Array<{
       name: string
       prepare?: (editor: any, clipboard: any, matrix: any[]) => void
       wrap?: (data: any, run: () => void) => void
+      check?: (result: any) => void
     }> = [
       { name: 'writer no-op', wrap: () => undefined },
       { name: 'writer throws', wrap: () => { throw new Error('writer failed') } },
@@ -479,7 +583,10 @@ describe('rectangular table clipboard', () => {
       {
         name: 'mismatched matrix bounds',
         prepare: (editor, _clipboard, matrix) => {
-          EDITOR_TO_SELECTION.set(editor, matrix.slice(0, 1))
+          matrix.pop()
+        },
+        check: result => {
+          expect((result.error as Error).message).toContain('Invalid table selection')
         },
       },
       { name: 'clipboard is not writable', prepare: (_editor, clipboard) => {
@@ -488,7 +595,7 @@ describe('rectangular table clipboard', () => {
     ]
 
     it.each(failures)('keeps the Cut source for $name', ({
-      prepare, wrap,
+      prepare, wrap, check,
     }) => {
       const editor = createTableEditor()
       const clipboard = createClipboard()
@@ -502,6 +609,7 @@ describe('rectangular table clipboard', () => {
       const result = runCut(editor, clipboard)
 
       expect(result.cancel).toBe(true)
+      check?.(result)
       expect(editor.getHtml()).toBe(before)
       expect((editor as any).history.undos.length).toBe(beforeHistory)
       expect(Node.string(Node.get(editor, [0, 0, 0]))).toBe('A')
@@ -604,6 +712,7 @@ describe('rectangular table clipboard', () => {
       const result = runCut(editor, clipboard)
 
       expect(result.cancel).toBe(true)
+      expect(clipboard.types).toEqual(['text/rtf'])
       expect(clipboard.getData('application/x-slate-fragment')).toBe('')
       expect(clipboard.getData('text/html')).toBe('')
       expect(clipboard.getData('text/plain')).toBe('')
@@ -770,6 +879,41 @@ describe('rectangular table clipboard', () => {
       expect(result.cancel).toBe(true)
       expect(Node.string(Node.get(editor, [1]))).toBe('tail')
       expect(editor.getHtml()).toBe(before)
+    })
+
+    it('cancels a nested Cut from another editor without changing either transfer', () => {
+      const editorA = createTableEditor()
+      const editorB = createTableEditor({ cells: [['X', 'Y'], ['Z', 'W']] })
+      const clipboard = createClipboard()
+      const distinctClipboard = createClipboard()
+      let nested: any
+
+      editorB.setFragmentData = (data: any) => { data.setData('text/plain', 'tail') }
+      selectRectangle(editorA, 0, 0, 1, 0)
+      wrapWriter(editorA, (data, run) => {
+        run()
+        editorB.selection = {
+          anchor: { path: [1, 0], offset: 0 },
+          focus: { path: [1, 0], offset: 4 },
+        }
+        nested = runCut(editorB, data)
+      })
+
+      const beforeB = editorB.getHtml()
+      const result = runCut(editorA, clipboard)
+
+      expect(nested.cancel).toBe(true)
+      expect(nested.skipWrite).toBe(true)
+      expect(result.cancel).toBe(false)
+      expect(clipboard.getData('text/plain')).toBe('A\nC')
+      expect(editorB.getHtml()).toBe(beforeB)
+
+      // A different transfer is independent and keeps the ordinary Cut path.
+      const control = runCut(editorB, distinctClipboard)
+
+      expect(control.cancel).toBe(false)
+      expect(editorB.getHtml()).not.toBe(beforeB)
+      expect(distinctClipboard.getData('text/plain')).toBe('tail')
     })
 
     it('declines a transfer when another participant already owns completion', () => {
