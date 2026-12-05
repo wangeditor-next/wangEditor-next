@@ -28,4 +28,11 @@ describe('i18n', () => {
     expect(i18next.language).toBe('en')
     expect(t('module1.hello')).toBe('hello')
   })
+
+  it('supports options and default value', () => {
+    expect(t('module1.missing', { lng: 'en' })).toBe('module1.missing')
+    expect(t('module1.missing', 'fallback', { lng: 'en' })).toBe('fallback')
+    expect(t('module1.hello', 'fallback', { lng: 'en' })).toBe('hello')
+    expect(t('module1.hello', 'fallback', { lng: 'zh-CN' })).toBe('你好')
+  })
 })
