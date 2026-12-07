@@ -1,5 +1,19 @@
 # Change Log
 
+## 6.7.2
+
+### Patch Changes
+
+- Updated dependencies [c2f4f4b]
+- Updated dependencies [39aeabf]
+  - @wangeditor-next/core@6.7.2
+  - @wangeditor-next/table-module@6.7.2
+  - @wangeditor-next/basic-modules@6.7.2
+  - @wangeditor-next/code-highlight@6.7.2
+  - @wangeditor-next/list-module@6.7.2
+  - @wangeditor-next/upload-image-module@6.7.2
+  - @wangeditor-next/video-module@6.7.2
+
 ## 6.7.1
 
 ### Patch Changes

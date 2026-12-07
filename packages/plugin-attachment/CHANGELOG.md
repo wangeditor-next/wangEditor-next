@@ -1,5 +1,11 @@
 # @wangeditor-next/plugin-attachment
 
+## 6.7.2
+
+### Patch Changes
+
+- @wangeditor-next/editor@6.7.2
+
 ## 6.7.1
 
 ### Patch Changes
