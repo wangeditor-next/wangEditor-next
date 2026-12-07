@@ -95,3 +95,11 @@ editor 版本仍为 npm `latest` 时触发，避免修复历史 Release 时回�
 发布源。
 
 不要直接执行 `pnpm changeset publish`，否则会绕过 npm 校验、不可变 source tag 和失败补偿。
+
+## Release trigger verification
+
+The release workflow runs its validation on every push to `master`. It starts the publish job when a pending Changeset exists or when any public package in the configured Changesets `fixed` groups is missing from npm. Source tags are checked for provenance diagnostics. A missing source tag after npm already contains the package does not start another publish attempt. Repair that tag through the documented release provenance procedure.
+
+If the fixed-group configuration resolves no public packages, validation fails explicitly and requires configuration repair before publishing can continue.
+
+When a release commit has updated package versions but npm still reports the previous version, inspect the `Release` workflow run. The `Release` job must be present and completed. A successful validation job with a skipped `Release` job means npm publishing did not run.

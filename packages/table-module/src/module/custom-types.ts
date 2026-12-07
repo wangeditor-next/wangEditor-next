@@ -50,6 +50,14 @@ export type TableElement = {
   columnWidths?: number[]
 
   /** row resize */
+  /** Table-level semantic styles */
+  backgroundColor?: string
+  borderWidth?: string
+  borderStyle?: string
+  borderColor?: string
+  textAlign?: string
+  verticalAlign?: string
+
   resizingRowIndex?: number // 用于标记正在调整的行索引
   isResizingRow?: boolean | null // 用于设置行 resize-bar 的 highlight 属性
   isHoverRowBorder?: boolean // 用于设置行 resize-bar 的 visible 属性
