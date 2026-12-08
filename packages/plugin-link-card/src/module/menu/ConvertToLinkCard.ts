@@ -79,11 +79,22 @@ class ConvertToLinkCard implements IButtonMenu {
       const { title, iconImgSrc } = await getLinkCardInfo(text, url) // 异步生成 link-card 信息
       const linkPath = linkPathRef.current
 
-      if (linkPath == null) { return }
+      if (editor.isDestroyed || linkPath == null) { return }
 
-      SlateTransforms.removeNodes(editor, { at: linkPath })
-      SlateTransforms.splitNodes(editor, { always: true })
+      const currentLink = SlateNode.get(editor, linkPath) as LinkElement
 
+      // The user edited or replaced the link while waiting: keep their content.
+      if (
+        DomEditor.getNodeType(currentLink) !== 'link'
+        || currentLink.url !== url
+        || SlateNode.string(currentLink) !== text
+      ) { return }
+
+      const [paragraph, paragraphPath] = SlateEditor.parent(editor, linkPath)
+      const index = linkPath[linkPath.length - 1]
+      const childNodes = (paragraph as { children: unknown[] }).children
+      const before = childNodes.slice(0, index)
+      const after = childNodes.slice(index + 1)
       const linkCard: LinkCardElement = {
         type: 'link-card',
         link: url,
@@ -92,8 +103,16 @@ class ConvertToLinkCard implements IButtonMenu {
         iconImgSrc,
         children: [{ text: '' }],
       }
+      // Replace the paragraph with [before, card, after] in one step so the
+      // card stays at the link position even when the caret moved meanwhile.
+      const replacements: any[] = []
 
-      SlateTransforms.insertNodes(editor, linkCard)
+      if (before.length) { replacements.push({ ...(paragraph as object), children: before }) }
+      replacements.push(linkCard)
+      if (after.length) { replacements.push({ ...(paragraph as object), children: after }) }
+
+      SlateTransforms.removeNodes(editor, { at: paragraphPath })
+      SlateTransforms.insertNodes(editor, replacements, { at: paragraphPath })
     } catch (err) {
       console.error('Convert to link-cart error', err)
     } finally {
