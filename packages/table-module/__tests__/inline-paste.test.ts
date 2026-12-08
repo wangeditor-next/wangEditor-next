@@ -1,0 +1,124 @@
+import { Node } from 'slate'
+
+import createEditor from '../../../tests/utils/create-editor'
+
+const path = [0, 0, 0, 0, 0]
+const selected = { anchor: { path, offset: 1 }, focus: { path, offset: 2 } }
+
+function setup(config = {}, text = 'ABC') {
+  const editor = createEditor({ html: `<table><tr><td>${text}</td></tr></table>`, config })
+
+  editor.select(text === 'ABC' ? selected : editor.end([0, 0, 0]))
+  return editor
+}
+
+function paste(editor: ReturnType<typeof createEditor>, html: string, plain = '') {
+  const data: Record<string, string> = { 'text/html': html, 'text/plain': plain }
+
+  editor.insertData({ files: [], getData: (type: string) => data[type] || '' } as unknown as DataTransfer)
+}
+
+function cell(editor: ReturnType<typeof createEditor>) {
+  return Node.get(editor, [0, 0, 0])
+}
+
+describe('inline clipboard HTML in a table cell (#1053)', () => {
+  it('replaces the selection with literal plain text when the HTML is empty', () => {
+    const editor = setup()
+
+    paste(editor, '<span></span>', '<b>P</b>')
+    expect(Node.string(cell(editor))).toBe('A<b>P</b>C')
+    expect(editor.getHtml()).toContain('A&lt;b&gt;P&lt;/b&gt;C')
+    editor.undo()
+    expect(Node.string(cell(editor))).toBe('ABC')
+    expect(editor.selection).toEqual(selected)
+  })
+
+  it('applies the configured filter to the plain alternative of an empty HTML flavor', () => {
+    const editor = setup({ sanitizeHtml: (html: string) => html.replace('private', 'public') })
+
+    paste(editor, '<span></span>', 'private')
+    expect(Node.string(cell(editor))).toBe('ApublicC')
+  })
+
+  it('uses the filtered HTML when the sanitizer supplies content for an empty shell', () => {
+    const editor = setup({ sanitizeHtml: (html: string) => html.replace('<span></span>', '<em>public</em>') })
+
+    paste(editor, '<span></span>', 'private')
+    expect(editor.getHtml()).toContain('<p>A<em>public</em>C</p>')
+  })
+
+  it.each([
+    ['empty HTML without a plain alternative', '<span></span>', '', (html: string) => html],
+    ['sanitizer rejects both formats', '<span></span>', 'private', () => ''],
+    ['sanitizer rejects the original empty shell', '<span data-private></span>', 'private',
+      (html: string) => html.includes('data-private') ? '' : html],
+    ['sanitizer leaves only source whitespace', '<strong>private</strong>', 'private', () => '<p> \n </p>'],
+    ['sanitizer erases nonempty HTML', '<strong>private</strong>', 'private', () => ''],
+    ['sanitizer leaves an empty element', '<strong>private</strong>', 'private', () => '<p></p>'],
+  ] as const)('preserves selection and undo history when %s', (_, html, plain, sanitizeHtml) => {
+    const editor = setup({ sanitizeHtml: (input: string) => input.includes('<table>') ? input : sanitizeHtml(input) })
+    const initial = editor.getHtml()
+    const undoCount = editor.history.undos.length
+
+    paste(editor, html, plain)
+    expect(editor.getHtml()).toBe(initial)
+    expect(editor.selection).toEqual(selected)
+    expect(editor.history.undos).toHaveLength(undoCount)
+  })
+
+  it.each(['inline', 'class'])('round-trips the visible space between marks in %s mode', textStyleMode => {
+    const editor = setup({ textStyleMode })
+
+    paste(editor, '<strong>one</strong>\n  <em>two</em>', 'one two')
+    const output = editor.getHtml()
+    const leaves = [
+      { text: 'A' }, { text: 'one', bold: true }, { text: ' ' }, { text: 'two', italic: true }, { text: 'C' },
+    ]
+
+    expect(Node.get(editor, [0, 0, 0, 0])).toEqual({ type: 'paragraph', children: leaves })
+    expect(output).toContain('<p>A<strong>one</strong> <em>two</em>C</p>')
+    editor.setHtml(output)
+    expect(editor.getHtml()).toBe(output)
+    expect(Node.get(editor, [0, 0, 0, 0])).toEqual({ type: 'paragraph', children: leaves })
+  })
+
+  it('keeps text siblings and marks after sanitizing the inline HTML once', () => {
+    const sanitizeHtml = vi.fn((html: string) => html.replace(/<\/?p>/g, '').replace('original', 'filtered'))
+    const editor = setup({ sanitizeHtml })
+
+    sanitizeHtml.mockClear()
+    paste(editor, '前<strong>original</strong>后', '前original后')
+    expect(sanitizeHtml).toHaveBeenCalledTimes(1)
+    expect(sanitizeHtml).toHaveBeenCalledWith('前<strong>original</strong>后')
+    expect(editor.getHtml()).toContain('<p>A前<strong>filtered</strong>后C</p>')
+    editor.undo()
+    expect(editor.selection).toEqual(selected)
+    expect(Node.string(cell(editor))).toBe('ABC')
+  })
+
+  it('clips a link at a Slate text offset without splitting a surrogate pair', () => {
+    const editor = setup({ maxLength: 3 }, 'A')
+
+    paste(editor, '<a href="/docs">B😀C</a>', 'B😀C')
+    expect(Node.string(cell(editor))).toBe('AB')
+    expect(editor.getHtml()).toMatch(/<a [^>]*href="\/docs"[^>]*>B<\/a>/)
+  })
+
+  it.each([
+    [1, 'A'],
+    [2, 'A<strong>甲</strong>'],
+    [3, 'A<strong>甲</strong><em>乙</em>'],
+  ] as const)('inserts only the formatted prefix that fits maxLength=%i', (maxLength, content) => {
+    const editor = setup({ maxLength }, 'A')
+    const undoCount = editor.history.undos.length
+
+    paste(editor, '<strong>甲</strong><em>乙</em>', '甲乙')
+    expect(editor.getHtml()).toContain(`<p>${content}</p>`)
+    expect(editor.history.undos).toHaveLength(undoCount + (maxLength > 1 ? 1 : 0))
+    if (maxLength > 1) {
+      editor.undo()
+      expect(Node.string(cell(editor))).toBe('A')
+    }
+  })
+})

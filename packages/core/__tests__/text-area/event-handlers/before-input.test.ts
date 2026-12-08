@@ -2,7 +2,7 @@
  * @description beforeinput handler test
  */
 
-import { Editor, Range, Transforms } from 'slate'
+import { createEditor, Editor, Range, Transforms } from 'slate'
 import {
   afterEach, describe, expect, it, vi,
 } from 'vitest'
@@ -477,6 +477,31 @@ describe('handleBeforeInput', () => {
     handleBeforeInput(event, {} as any, editor)
 
     expect(Editor.deleteFragment).not.toHaveBeenCalled()
+  })
+
+  it.each([0, 1])('guards expanded paste when the selection ends in cell %i', endCell => {
+    const editor = Object.assign(createEditor(), {
+      getConfig: () => ({ readOnly: false }),
+      insertData: vi.fn(),
+    }) as any
+    const makeCell = () => ({ type: 'table-cell', children: [{ type: 'paragraph', children: [{ text: 'ABC' }] }] })
+
+    editor.children = [{ type: 'table', children: [{ type: 'table-row', children: [makeCell(), makeCell()] }] }]
+    editor.selection = {
+      anchor: { path: [0, 0, 0, 0, 0], offset: 1 },
+      focus: { path: [0, 0, endCell, 0, 0], offset: 2 },
+    }
+    const transfer = new DataTransfer()
+    const event = {
+      inputType: 'insertFromPaste', dataTransfer: transfer, target: {},
+      preventDefault: vi.fn(), getTargetRanges: () => [],
+    }
+
+    vi.spyOn(helpers, 'hasEditableTarget').mockReturnValue(true)
+    vi.spyOn(domUtils, 'isDataTransfer').mockReturnValue(true)
+    EDITOR_TO_CAN_PASTE.set(editor, true)
+    handleBeforeInput(event as any, {} as any, editor)
+    expect(editor.insertData).toHaveBeenCalledTimes(endCell === 0 ? 1 : 0)
   })
 
   it('deletes an entire soft line by calling backward and forward line deletion', () => {

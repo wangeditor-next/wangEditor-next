@@ -21,7 +21,7 @@ function captureMeasurements() {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('automatic table measurements and user history', () => {
-  it.each(['typing', 'plain paste', 'block HTML paste'])('keeps %s as one undoable edit', async input => {
+  it.each(['typing', 'plain paste', 'block HTML paste', 'inline HTML paste'])('keeps %s as one undoable edit', async input => {
     const measure = captureMeasurements()
     const editor = createEditor({ html: '<table><tr><td>ABC</td></tr></table>' })
     const path = [0, 0, 0, 0, 0]
@@ -37,8 +37,10 @@ describe('automatic table measurements and user history', () => {
       editor.insertData({
         files: [],
         getData: (mime: string) => {
-          if (mime === 'text/plain') { return 'long' }
-          return input === 'block HTML paste' && mime === 'text/html' ? '<p>long</p>' : ''
+          if (mime === 'text/plain') { return input === 'inline HTML paste' ? '' : 'long' }
+          if (mime !== 'text/html') { return '' }
+          if (input === 'block HTML paste') { return '<p>long</p>' }
+          return input === 'inline HTML paste' ? '<strong>long</strong>' : ''
         },
       } as unknown as DataTransfer)
     }

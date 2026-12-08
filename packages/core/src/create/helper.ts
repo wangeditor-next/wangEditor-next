@@ -70,9 +70,39 @@ export function genDefaultContent() {
  * @param editor editor
  * @param html html 字符串
  */
-export function htmlToContent(editor: IDomEditor, html: string = ''): Descendant[] {
+export function htmlToContent(editor: IDomEditor, html = '', mode?: 'inline'): Descendant[] {
   const res: Descendant[] = []
   const { sanitizeHtml } = editor.getConfig()
+
+  if (mode === 'inline') {
+    // Give the filter the clipboard HTML. Group its result afterwards so root text
+    // survives even when the filter unwraps elements or returns only text.
+    const container = document.createElement('template')
+
+    container.innerHTML = sanitizeHtml ? sanitizeHtml(html) : html
+    const hasText = /[^ \t\r\n\f]/.test(container.content.textContent || '')
+
+    if (!hasText && !container.content.firstElementChild) { return [] }
+    const first = container.content.firstChild
+    const paragraph = first?.nodeName === 'P' && !first.nextSibling
+      ? first as HTMLParagraphElement
+      : document.createElement('p')
+
+    if (paragraph !== first) { paragraph.appendChild(container.content) }
+    // Indentation around removed content does not make the fragment insertable.
+    if (!hasText && !paragraph.querySelector('br,[data-w-e-type]')) { paragraph.textContent = '' }
+    const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
+
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      // In running text, a source line break between marks renders as a space.
+      const text = node as Text
+
+      text.data = text.data.replace(/[ \t\r\n\f]+/g, run => /[\t\r\n\f]/.test(run) ? ' ' : run)
+    }
+    const parsed = parseElemHtml($(paragraph), editor)
+
+    return Array.isArray(parsed) ? parsed : [parsed]
+  }
 
   // 空白内容
   if (html === '') { html = '<p><br></p>' }
