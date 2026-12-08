@@ -2034,17 +2034,17 @@ test.describe('Basic Editor', () => {
   })
 
   for (const scenario of [
-    { name: 'empty HTML with plain text', html: '<span></span>', plain: 'P', expected: 'APC' },
-    { name: 'empty HTML without plain text', html: '<span></span>', plain: '', expected: 'ABC' },
-    { name: 'rejected HTML', html: '<strong>private</strong>', plain: 'private', reject: true, expected: 'ABC' },
+    { name: 'empty HTML with plain text', html: '<span></span>', plain: 'P', expected: 'APC', text: 'APC' },
+    { name: 'empty HTML without plain text', html: '<span></span>', plain: '', expected: 'ABC', text: 'ABC' },
+    { name: 'rejected HTML', html: '<strong>private</strong>', plain: 'private', reject: true, expected: 'ABC', text: 'ABC' },
     { name: 'visible whitespace', html: '<strong>one</strong>\n<em>two</em>', plain: 'one two',
-      expected: 'A<strong>one</strong> <em>two</em>C' },
+      expected: 'A<strong>one</strong> <em>two</em>C', text: 'Aone twoC' },
     { name: 'unwrapped filtered text', html: '前<strong>old</strong>后', plain: '前old后',
-      unwrap: true, expected: 'A前<strong>new</strong>后C' },
+      unwrap: true, expected: 'A前<strong>new</strong>后C', text: 'A前new后C' },
     { name: 'one character remaining', html: '<strong>甲乙</strong>', plain: '甲乙', maxLength: 4,
-      expected: 'A<strong>甲</strong>C' },
+      expected: 'A<strong>甲</strong>C', text: 'A甲C' },
     { name: 'at the length limit', html: '<strong>甲乙</strong>', plain: '甲乙', maxLength: 3,
-      expected: 'ABC' },
+      expected: 'ABC', text: 'ABC' },
   ]) {
     test(`pastes over a selection in one table cell: ${scenario.name}`, async ({ page }) => {
       await setEditorHtml(page, '<table><tr><td>ABC</td></tr></table>')
@@ -2116,7 +2116,7 @@ test.describe('Basic Editor', () => {
         await expect(cell).toHaveText('ABC')
         expect(await page.evaluate(() => (window as any).wangEditorExampleBridge.editor.selection)).toEqual(before.selection)
         await setEditorHtml(page, after.html)
-        await expect(cell).toHaveText(scenario.expected.replace(/<[^>]*>/g, ''))
+        await expect(cell).toHaveText(scenario.text)
       }
     })
   }
