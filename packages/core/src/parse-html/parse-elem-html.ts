@@ -11,7 +11,7 @@ import { PRE_PARSE_HTML_CONF_LIST, TEXT_TAGS } from '../index'
 import {
   getTagName, isDOMComment, isDOMElement, isDOMText,
 } from '../utils/dom'
-import { replaceSpace160 } from './helper'
+import { keepsAuthoredNewline, replaceSpace160 } from './helper'
 import parseCommonElemHtml from './parse-common-elem-html'
 import parseTextElemHtml, { parseTextElemHtmlToStyle } from './parse-text-elem-html'
 
@@ -19,7 +19,7 @@ function normalizeTextNodeContent(text: string, childNode: Node): string {
   const parentElem = childNode.parentElement
 
   if (parentElem == null) { return text }
-  if (parentElem.closest('pre') == null) {
+  if (!keepsAuthoredNewline(parentElem)) {
     text = text.replace(/[\r\n\t]+/g, '')
   }
 

@@ -122,3 +122,72 @@ describe('inline clipboard HTML in a table cell (#1053)', () => {
     }
   })
 })
+describe('inline clipboard HTML line breaks and preformatted whitespace', () => {
+  it.each([
+    ['bare strong', '<strong>one<br>two</strong>', { bold: true }],
+    ['nested marks', '<strong><em>one<br>two</em></strong>', { bold: true, italic: true }],
+  ])('keeps a line break nested in %s', (_, html, marks) => {
+    const editor = setup()
+
+    paste(editor, html)
+    const cellNode = Node.get(editor, [0, 0, 0]) as any
+    const children = cellNode.children[0].children
+
+    // The break is hoisted out of the marks so it stays a line break instead
+    // of being dropped or turning into a nested paragraph.
+    expect(Node.string(cellNode)).toBe('Aone\ntwoC')
+    expect(children).toEqual([
+      { text: 'A' },
+      { text: 'one', ...marks },
+      { text: '\n' },
+      { text: 'two', ...marks },
+      { text: 'C' },
+    ])
+  })
+
+  it.each([
+    ['a direct br', '<a href="/docs">x</a><br>y'],
+    ['a br inside a span', '<span><a href="/docs">x</a><br>y</span>'],
+  ])('keeps text after %s in a mixed inline fragment', (_, html) => {
+    const editor = setup()
+
+    paste(editor, html)
+    expect(Node.string(cell(editor))).toBe('Ax\nyC')
+    expect(editor.getHtml()).toContain('href="/docs"')
+  })
+
+  it('preserves newlines and horizontal spaces in white-space: pre-wrap', () => {
+    const editor = setup()
+
+    paste(editor, '<span style="white-space: pre-wrap">a  b\nc</span>')
+    expect(Node.string(cell(editor))).toBe('Aa  b\ncC')
+  })
+
+  it('collapses horizontal spaces but keeps newlines in white-space: pre-line', () => {
+    const editor = setup()
+
+    paste(editor, '<span style="white-space: pre-line">a  \t b\nc</span>')
+    expect(Node.string(cell(editor))).toBe('Aa b\ncC')
+  })
+
+  it('lets a nested normal declaration opt out of pre-wrap', () => {
+    const editor = setup()
+
+    paste(editor, '<span style="white-space: pre-wrap">a\n<span style="white-space: normal">b\nc</span></span>')
+    expect(Node.string(cell(editor))).toBe('Aa\nb cC')
+  })
+
+  it('keeps tabs in white-space: pre-wrap', () => {
+    const editor = setup()
+
+    paste(editor, '<span style="white-space: pre-wrap">a\tb</span>')
+    expect(Node.string(cell(editor))).toBe('Aa\tbC')
+  })
+
+  it('treats CRLF as a single line break', () => {
+    const editor = setup()
+
+    paste(editor, '<span style="white-space: pre-wrap">a\r\nb</span>')
+    expect(Node.string(cell(editor))).toBe('Aa\nbC')
+  })
+})

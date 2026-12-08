@@ -7,8 +7,77 @@ import { Descendant } from 'slate'
 
 import { EditorEvents } from '../config/interface'
 import { IDomEditor } from '../editor/interface'
+import { getWhiteSpaceValue } from '../parse-html/helper'
 import parseElemHtml from '../parse-html/parse-elem-html'
 import $, { DOMElement } from '../utils/dom'
+
+// CSS white-space values that keep authored newlines as line breaks.
+const KEEP_NEWLINE_WHITE_SPACE = ['pre', 'pre-wrap', 'pre-line', 'break-spaces']
+// Subset that also keeps horizontal whitespace runs.
+const KEEP_SPACE_WHITE_SPACE = ['pre', 'pre-wrap', 'break-spaces']
+
+/**
+ * Normalize one inline text node according to its effective white-space.
+ * Authored newlines inside pre/pre-wrap/pre-line/break-spaces become <br> so
+ * the parser treats them as content instead of HTML formatting.
+ * @param node text node to normalize in place
+ */
+function normalizeInlineTextNode(node: Text) {
+  const whiteSpace = getWhiteSpaceValue(node.parentElement)
+
+  if (!KEEP_NEWLINE_WHITE_SPACE.includes(whiteSpace)) {
+    // In running text, a source line break between marks renders as a space.
+    node.data = node.data.replace(/[ \t\r\n\f]+/g, run => /[\t\r\n\f]/.test(run) ? ' ' : run)
+    return
+  }
+
+  const keepSpaces = KEEP_SPACE_WHITE_SPACE.includes(whiteSpace)
+  const parts = node.data.split(/\r\n|\r|\n/)
+
+  if (parts.length === 1) {
+    if (!keepSpaces) { node.data = node.data.replace(/[ \t\f]+/g, ' ') }
+    return
+  }
+
+  const fragment = document.createDocumentFragment()
+
+  parts.forEach((part, index) => {
+    if (index > 0) { fragment.appendChild(document.createElement('br')) }
+    const text = keepSpaces ? part : part.replace(/[ \t\f]+/g, ' ')
+
+    if (text) { fragment.appendChild(document.createTextNode(text)) }
+  })
+  node.replaceWith(fragment)
+}
+
+/**
+ * Move each <br> out of its inline wrappers so the paragraph parser turns it
+ * into a line-break text node. A <br> left inside a text tag would be parsed as a
+ * nested paragraph and then dropped, silently joining the surrounding lines.
+ * @param paragraph inline fragment container
+ */
+function hoistInlineBreaks(paragraph: HTMLElement) {
+  Array.from(paragraph.querySelectorAll('br')).forEach(br => {
+    const node: Node = br
+
+    while (node.parentNode && node.parentNode !== paragraph) {
+      const parent = node.parentNode as Element
+      const before = parent.cloneNode(false) as Element
+      const after = parent.cloneNode(false) as Element
+
+      while (parent.firstChild && parent.firstChild !== node) {
+        before.appendChild(parent.firstChild)
+      }
+      while (node.nextSibling) { after.appendChild(node.nextSibling) }
+      const fragment = document.createDocumentFragment()
+
+      if (before.hasChildNodes()) { fragment.appendChild(before) }
+      fragment.appendChild(node)
+      if (after.hasChildNodes()) { fragment.appendChild(after) }
+      parent.replaceWith(fragment)
+    }
+  })
+}
 
 function isRepeatedCreate(
   editor: IDomEditor,
@@ -92,13 +161,13 @@ export function htmlToContent(editor: IDomEditor, html = '', mode?: 'inline'): D
     // Indentation around removed content does not make the fragment insertable.
     if (!hasText && !paragraph.querySelector('br,[data-w-e-type]')) { paragraph.textContent = '' }
     const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
+    const textNodes: Text[] = []
 
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      // In running text, a source line break between marks renders as a space.
-      const text = node as Text
-
-      text.data = text.data.replace(/[ \t\r\n\f]+/g, run => /[\t\r\n\f]/.test(run) ? ' ' : run)
+      textNodes.push(node as Text)
     }
+    textNodes.forEach(node => normalizeInlineTextNode(node))
+    hoistInlineBreaks(paragraph)
     const parsed = parseElemHtml($(paragraph), editor)
 
     return Array.isArray(parsed) ? parsed : [parsed]

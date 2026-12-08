@@ -7,7 +7,7 @@ import { Dom7Array } from 'dom7'
 import { Text } from 'slate'
 
 import { IDomEditor } from '../editor/interface'
-import { replaceSpace160 } from './helper'
+import { keepsAuthoredNewline, replaceSpace160 } from './helper'
 import { PARSE_STYLE_HTML_FN_LIST } from './index'
 
 /**
@@ -17,15 +17,25 @@ import { PARSE_STYLE_HTML_FN_LIST } from './index'
  * @returns slate text
  */
 function parseTextElemHtml($text: Dom7Array, editor: IDomEditor): Text {
-  if ($text.parents('pre').length === 0) {
-    // 不在 <pre> 内部
-    // 1. 去掉 html 格式化带来的换行和 tab；2. 将 <br> 替换为 `\n`
-    // 注意不能压缩普通空格，否则会丢失连续空格和 emsp 等宽字符
-    $text[0].innerHTML = $text[0].innerHTML.replace(/[\r\n\t]+/g, '').replace(/<br>/g, '\n')
+  const elem = $text[0]
+
+  if (!keepsAuthoredNewline(elem)) {
+    // 去掉 html 格式化带来的换行和 tab；注意不能压缩普通空格，
+    // 否则会丢失连续空格和 emsp 等宽字符
+    const walker = document.createTreeWalker(elem, NodeFilter.SHOW_TEXT)
+    const textNodes: CharacterData[] = []
+
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      textNodes.push(node as CharacterData)
+    }
+    textNodes.forEach(node => { node.data = node.data.replace(/[\r\n\t]+/g, '') })
   }
 
+  // <br> 还原为换行字符，而不是当作 HTML 标签处理
+  Array.from(elem.querySelectorAll('br')).forEach(br => br.replaceWith('\n'))
+
   // 用 textContent ，不能用 .text() 。后者无法识别 text 开头和末尾的 &nbsp;
-  let text = $text[0].textContent || ''
+  let text = elem.textContent || ''
 
   // 把 charCode 160 的空格（`&nbsp` 转换的），替换为 charCode 32 的空格（JS 默认的）
   text = replaceSpace160(text)
