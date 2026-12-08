@@ -2063,7 +2063,25 @@ test.describe('Basic Editor', () => {
         window.getSelection()!.setBaseAndExtent(text, 1, text, 2)
         if (c.maxLength) { config.maxLength = c.maxLength }
         if (c.reject) { config.sanitizeHtml = () => '' }
-        if (c.unwrap) { config.sanitizeHtml = (html: string) => html.replace(/<\/?p>/g, '').replace('old', 'new') }
+        if (c.unwrap) {
+          // Unwrap paragraphs with the DOM so the fixture does not hand-roll tag stripping.
+          config.sanitizeHtml = (html: string) => {
+            const template = document.createElement('template')
+
+            template.innerHTML = html
+            const paragraphs = template.content.querySelectorAll('p')
+
+            paragraphs.forEach(p => p.replaceWith(...Array.from(p.childNodes)))
+            const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT)
+
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              const textNode = node as Text
+
+              textNode.data = textNode.data.replace('old', 'new')
+            }
+            return template.innerHTML
+          }
+        }
         const flavors: Record<string, Blob> = { 'text/html': new Blob([c.html], { type: 'text/html' }) }
 
         if (c.plain) { flavors['text/plain'] = new Blob([c.plain], { type: 'text/plain' }) }
