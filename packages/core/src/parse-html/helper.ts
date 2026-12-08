@@ -32,7 +32,10 @@ export function getWhiteSpaceValue(elem: Element | null): string {
   while (current) {
     const inline = (current as HTMLElement).style?.whiteSpace?.trim().toLowerCase()
 
-    if (inline) { return inline }
+    // `inherit` / `unset` take the parent value, `initial` is always normal.
+    if (inline && inline !== 'inherit' && inline !== 'unset') {
+      return inline === 'initial' ? 'normal' : inline
+    }
     if (current.nodeName === 'PRE') { return 'pre' }
     current = current.parentElement
   }

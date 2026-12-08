@@ -184,6 +184,27 @@ describe('inline clipboard HTML line breaks and preformatted whitespace', () => 
     expect(Node.string(cell(editor))).toBe('Aa\tbC')
   })
 
+  it('keeps a pre-wrap fragment that only holds line breaks', () => {
+    const editor = setup()
+
+    paste(editor, '<span style="white-space: pre-wrap">\n</span>')
+    expect(Node.string(cell(editor))).toBe('A\nC')
+  })
+
+  it.each(['inherit', 'unset'])('resolves white-space: %s from the parent', value => {
+    const editor = setup()
+
+    paste(editor, `<span style="white-space: pre-wrap"><span style="white-space: ${value}">a\nb</span></span>`)
+    expect(Node.string(cell(editor))).toBe('Aa\nbC')
+  })
+
+  it('treats white-space: initial as normal inside a pre-wrap parent', () => {
+    const editor = setup()
+
+    paste(editor, '<span style="white-space: pre-wrap"><span style="white-space: initial">a\nb</span></span>')
+    expect(Node.string(cell(editor))).toBe('Aa bC')
+  })
+
   it('treats CRLF as a single line break', () => {
     const editor = setup()
 

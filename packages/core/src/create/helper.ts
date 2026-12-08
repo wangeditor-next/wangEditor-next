@@ -58,25 +58,47 @@ function normalizeInlineTextNode(node: Text) {
  */
 function hoistInlineBreaks(paragraph: HTMLElement) {
   Array.from(paragraph.querySelectorAll('br')).forEach(br => {
-    const node: Node = br
-
-    while (node.parentNode && node.parentNode !== paragraph) {
-      const parent = node.parentNode as Element
+    while (br.parentNode && br.parentNode !== paragraph) {
+      const parent = br.parentNode as Element
       const before = parent.cloneNode(false) as Element
-      const after = parent.cloneNode(false) as Element
 
-      while (parent.firstChild && parent.firstChild !== node) {
+      // Move only the prefix before this break; the rest stays in `parent`,
+      // which becomes the suffix wrapper, so k breaks cost O(k) node moves.
+      while (parent.firstChild && parent.firstChild !== br) {
         before.appendChild(parent.firstChild)
       }
-      while (node.nextSibling) { after.appendChild(node.nextSibling) }
-      const fragment = document.createDocumentFragment()
+      const container = parent.parentNode
 
-      if (before.hasChildNodes()) { fragment.appendChild(before) }
-      fragment.appendChild(node)
-      if (after.hasChildNodes()) { fragment.appendChild(after) }
-      parent.replaceWith(fragment)
+      if (!container) { break }
+      if (before.hasChildNodes()) { container.insertBefore(before, parent) }
+      container.insertBefore(br, parent)
+      if (!parent.hasChildNodes()) { parent.remove() }
     }
   })
+}
+
+/**
+ * Whether the fragment carries whitespace that CSS would render, such as a
+ * pre-wrap span holding only line breaks. Such content must survive the
+ * indentation cleanup below.
+ * @param root fragment container
+ */
+function keepsPreservedWhitespace(root: HTMLElement): boolean {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const data = (node as CharacterData).data
+
+    if (!data) { continue }
+    const whiteSpace = getWhiteSpaceValue((node as Node).parentElement)
+
+    if (whiteSpace === 'pre' || whiteSpace === 'pre-wrap' || whiteSpace === 'break-spaces') {
+      return true
+    }
+    if (whiteSpace === 'pre-line' && /[\r\n]/.test(data)) { return true }
+  }
+
+  return false
 }
 
 function isRepeatedCreate(
@@ -159,7 +181,11 @@ export function htmlToContent(editor: IDomEditor, html = '', mode?: 'inline'): D
 
     if (paragraph !== first) { paragraph.appendChild(container.content) }
     // Indentation around removed content does not make the fragment insertable.
-    if (!hasText && !paragraph.querySelector('br,[data-w-e-type]')) { paragraph.textContent = '' }
+    const keepsWhitespace = keepsPreservedWhitespace(paragraph)
+
+    if (!hasText && !keepsWhitespace && !paragraph.querySelector('br,[data-w-e-type]')) {
+      paragraph.textContent = ''
+    }
     const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
     const textNodes: Text[] = []
 
@@ -168,6 +194,15 @@ export function htmlToContent(editor: IDomEditor, html = '', mode?: 'inline'): D
     }
     textNodes.forEach(node => normalizeInlineTextNode(node))
     hoistInlineBreaks(paragraph)
+    // The block parser reads a lone <br> as an empty line, so keep a sibling
+    // text node when the authored content is only a preserved break.
+    if (
+      keepsWhitespace
+      && paragraph.childNodes.length === 1
+      && paragraph.firstChild?.nodeName === 'BR'
+    ) {
+      paragraph.appendChild(document.createTextNode(''))
+    }
     const parsed = parseElemHtml($(paragraph), editor)
 
     return Array.isArray(parsed) ? parsed : [parsed]
