@@ -264,6 +264,39 @@ describe('link-card async conversion', () => {
     }
   )
 
+  it('moves an expanded selection inside the link to the card', async () => {
+    const { editor, menu, resolveInfo } = createHarness()
+
+    editor.select({
+      anchor: { path: [0, 0, 0], offset: 0 },
+      focus: { path: [0, 0, 0], offset: 3 },
+    })
+    const pending = menu.exec(editor, '')
+
+    resolveInfo({ title: 'Docs', iconImgSrc: '' })
+    await pending
+
+    expect(linkCards(editor)).toHaveLength(1)
+    expect(links(editor)).toHaveLength(0)
+    expect(selectionTarget(editor)).toMatchObject({ type: 'link-card' })
+  })
+
+  it('keeps the link when it moves into a table cell during the request', async () => {
+    const { editor, menu, resolveInfo } = createHarness()
+    const pending = menu.exec(editor, '')
+
+    // Wrap the host paragraph so the link ends up inside table > row > cell.
+    Transforms.wrapNodes(editor, { type: 'table', children: [] } as any, { at: [0] })
+    Transforms.wrapNodes(editor, { type: 'table-row', children: [] } as any, { at: [0, 0] })
+    Transforms.wrapNodes(editor, { type: 'table-cell', children: [] } as any, { at: [0, 0, 0] })
+    resolveInfo({ title: 'Docs', iconImgSrc: '' })
+    await pending
+
+    expect(editor.children[0].type).toBe('table')
+    expect(linkCards(editor)).toHaveLength(0)
+    expect(links(editor)).toHaveLength(1)
+  })
+
   it('does not convert a link nested in a table cell', async () => {
     const { editor, menu, getCalls } = createHarness()
     const linkNode = { type: 'link', url: LINK_URL, children: [{ text: LINK_TEXT }] }

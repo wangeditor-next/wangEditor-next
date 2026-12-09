@@ -105,6 +105,7 @@ class ConvertToLinkCard implements IButtonMenu {
       if (paragraphPath.length !== 1) { return }
 
       const selection = editor.selection
+      const hadSelection = selection != null
       const selectionInLink = selection != null
         && SlatePath.isAncestor(linkPath, selection.anchor.path)
         && SlatePath.isAncestor(linkPath, selection.focus.path)
@@ -133,10 +134,10 @@ class ConvertToLinkCard implements IButtonMenu {
         SlateTransforms.removeNodes(editor, { at: paragraphPath })
         SlateTransforms.insertNodes(editor, replacements, { at: paragraphPath })
 
-        // Removing a link that held the caret clears the selection. Move the
-        // caret onto the inserted card (void with one empty text child) so no
-        // stale selection remains.
-        if (selectionInLink) {
+        // If the caret was inside the removed link, or removing nodes cleared
+        // an existing selection, focus the inserted card (void with one empty
+        // text child) so no stale selection remains.
+        if (selectionInLink || (hadSelection && editor.selection == null)) {
           const cardPath = [paragraphPath[0] + cardIndex]
 
           SlateTransforms.select(editor, { path: cardPath.concat(0), offset: 0 })
