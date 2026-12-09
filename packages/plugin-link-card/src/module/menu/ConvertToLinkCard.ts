@@ -6,8 +6,11 @@
 import {
   DomEditor,
   IButtonMenu, IDomEditor,
+  SlateDescendant,
   SlateEditor,
+  SlateElement,
   SlateNode,
+  SlatePath,
   SlateTransforms,
   t,
 } from '@wangeditor-next/editor'
@@ -73,6 +76,12 @@ class ConvertToLinkCard implements IButtonMenu {
       return
     }
 
+    // link-card is a top-level block; nested containers such as table-cell
+    // cannot host it, so skip the request entirely.
+    const [, initialParagraphPath] = SlateEditor.parent(editor, linkEntry[1])
+
+    if (initialParagraphPath.length !== 1) { return }
+
     const linkPathRef = SlateEditor.pathRef(editor, linkEntry[1])
 
     try {
@@ -91,10 +100,18 @@ class ConvertToLinkCard implements IButtonMenu {
       ) { return }
 
       const [paragraph, paragraphPath] = SlateEditor.parent(editor, linkPath)
+
+      // A table-cell or another nested container cannot host the card.
+      if (paragraphPath.length !== 1) { return }
+
+      const selection = editor.selection
+      const selectionInLink = selection != null
+        && SlatePath.isAncestor(linkPath, selection.anchor.path)
+        && SlatePath.isAncestor(linkPath, selection.focus.path)
+      const paragraphElement = paragraph as SlateElement
       const index = linkPath[linkPath.length - 1]
-      const childNodes = (paragraph as { children: unknown[] }).children
-      const before = childNodes.slice(0, index)
-      const after = childNodes.slice(index + 1)
+      const before = paragraphElement.children.slice(0, index)
+      const after = paragraphElement.children.slice(index + 1)
       const linkCard: LinkCardElement = {
         type: 'link-card',
         link: url,
@@ -103,16 +120,28 @@ class ConvertToLinkCard implements IButtonMenu {
         iconImgSrc,
         children: [{ text: '' }],
       }
-      // Replace the paragraph with [before, card, after] in one step so the
-      // card stays at the link position even when the caret moved meanwhile.
-      const replacements: any[] = []
+      // Replace the paragraph with [before, card, after] as one atomic edit so
+      // the card stays at the link position even when the caret moved meanwhile.
+      const replacements: SlateDescendant[] = []
+      const cardIndex = before.length ? 1 : 0
 
-      if (before.length) { replacements.push({ ...(paragraph as object), children: before }) }
+      if (before.length) { replacements.push({ ...paragraphElement, children: before }) }
       replacements.push(linkCard)
-      if (after.length) { replacements.push({ ...(paragraph as object), children: after }) }
+      if (after.length) { replacements.push({ ...paragraphElement, children: after }) }
 
-      SlateTransforms.removeNodes(editor, { at: paragraphPath })
-      SlateTransforms.insertNodes(editor, replacements, { at: paragraphPath })
+      SlateEditor.withoutNormalizing(editor, () => {
+        SlateTransforms.removeNodes(editor, { at: paragraphPath })
+        SlateTransforms.insertNodes(editor, replacements, { at: paragraphPath })
+
+        // Removing a link that held the caret clears the selection. Move the
+        // caret onto the inserted card (void with one empty text child) so no
+        // stale selection remains.
+        if (selectionInLink) {
+          const cardPath = [paragraphPath[0] + cardIndex]
+
+          SlateTransforms.select(editor, { path: cardPath.concat(0), offset: 0 })
+        }
+      })
     } catch (err) {
       console.error('Convert to link-cart error', err)
     } finally {

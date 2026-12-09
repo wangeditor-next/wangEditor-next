@@ -62,6 +62,13 @@ function links(editor: ReturnType<typeof createEditor>) {
   return (editor.getElemsByTypePrefix('link') as any[]).filter(elem => elem.type === 'link')
 }
 
+function selectionTarget(editor: ReturnType<typeof createEditor>) {
+  const { anchor } = editor.selection!
+  const node = Node.get(editor, anchor.path.slice(0, -1)) as any
+
+  return { type: node.type, text: Node.string(node), offset: anchor.offset }
+}
+
 function paragraphTexts(editor: ReturnType<typeof createEditor>) {
   return editor.children.filter(node => node.type === 'paragraph').map(node => Node.string(node))
 }
@@ -87,6 +94,8 @@ describe('link-card async conversion', () => {
     expect(links(editor)).toHaveLength(0)
     expect(editor.children[0].type).toBe('link-card')
     expect(paragraphTexts(editor)).toEqual([' tail', 'second'])
+    // The caret was inside the link, so it moves to the inserted card.
+    expect(selectionTarget(editor)).toMatchObject({ type: 'link-card' })
 
     // Round-trip the produced card through the plugin's own serializer.
     const html = elemToHtmlConf.elemToHtml(cards[0], '')
@@ -101,6 +110,28 @@ describe('link-card async conversion', () => {
     })
   })
 
+  it('places the caret on the card when parsed HTML adds a leading text node', async () => {
+    const { editor, menu, resolveInfo } = createHarness([
+      {
+        type: 'paragraph',
+        children: [
+          { text: '' },
+          { type: 'link', url: LINK_URL, target: '_self', children: [{ text: LINK_TEXT }] },
+          { text: ' tail' },
+        ],
+      },
+      { type: 'paragraph', children: [{ text: 'second' }] },
+    ], [0, 1, 0])
+    const pending = menu.exec(editor, '')
+
+    resolveInfo({ title: 'Docs', iconImgSrc: '' })
+    await pending
+
+    expect(linkCards(editor)).toHaveLength(1)
+    expect(selectionTarget(editor)).toMatchObject({ type: 'link-card' })
+    expect(paragraphTexts(editor)).toEqual(['', ' tail', 'second'])
+  })
+
   it('inserts at the original link when the caret moves during the request', async () => {
     const { editor, menu, resolveInfo } = createHarness()
     const pending = menu.exec(editor, '')
@@ -113,44 +144,42 @@ describe('link-card async conversion', () => {
     expect(links(editor)).toHaveLength(0)
     expect(editor.children[0]).toMatchObject({ type: 'link-card', link: LINK_URL })
     expect(paragraphTexts(editor)).toEqual([' tail', 'second'])
+    // The caret stays in the paragraph the user moved to.
+    expect(selectionTarget(editor)).toEqual({ type: 'paragraph', text: 'second', offset: 2 })
   })
 
   it('splits a paragraph when the link sits in the middle', async () => {
-    const { editor, menu, resolveInfo } = createHarness(
-      [
-        {
-          type: 'paragraph',
-          children: [
-            { text: 'before ' },
-            { type: 'link', url: LINK_URL, target: '_self', children: [{ text: LINK_TEXT }] },
-            { text: ' after' },
-          ],
-        },
-      ],
-      [0, 1, 0]
-    )
+    const { editor, menu, resolveInfo } = createHarness([
+      {
+        type: 'paragraph',
+        children: [
+          { text: 'before ' },
+          { type: 'link', url: LINK_URL, target: '_self', children: [{ text: LINK_TEXT }] },
+          { text: ' after' },
+        ],
+      },
+    ], [0, 1, 0])
     const pending = menu.exec(editor, '')
 
     resolveInfo({ title: 'Docs', iconImgSrc: '' })
     await pending
 
-    expect(editor.children.map(node => node.type)).toEqual(['paragraph', 'link-card', 'paragraph'])
+    expect(editor.children.map(node => node.type)).toEqual([
+      'paragraph', 'link-card', 'paragraph',
+    ])
     expect(paragraphTexts(editor)).toEqual(['before ', ' after'])
   })
 
   it('keeps the paragraph before a trailing link', async () => {
-    const { editor, menu, resolveInfo } = createHarness(
-      [
-        {
-          type: 'paragraph',
-          children: [
-            { text: 'before ' },
-            { type: 'link', url: LINK_URL, target: '_self', children: [{ text: LINK_TEXT }] },
-          ],
-        },
-      ],
-      [0, 1, 0]
-    )
+    const { editor, menu, resolveInfo } = createHarness([
+      {
+        type: 'paragraph',
+        children: [
+          { text: 'before ' },
+          { type: 'link', url: LINK_URL, target: '_self', children: [{ text: LINK_TEXT }] },
+        ],
+      },
+    ], [0, 1, 0])
     const pending = menu.exec(editor, '')
 
     resolveInfo({ title: 'Docs', iconImgSrc: '' })
@@ -160,6 +189,104 @@ describe('link-card async conversion', () => {
     expect(Node.string(editor.children[0])).toBe('before ')
     expect(linkCards(editor)).toHaveLength(1)
     expect(links(editor)).toHaveLength(0)
+  })
+
+  it('keeps inline marks and sibling inlines around the link', async () => {
+    const { editor, menu, resolveInfo } = createHarness([
+      {
+        type: 'paragraph',
+        children: [
+          { text: 'bold ', bold: true },
+          { type: 'link', url: LINK_URL, children: [{ text: LINK_TEXT, bold: true }] },
+          { text: ' tail', italic: true },
+        ],
+      },
+    ], [0, 1, 0])
+    const pending = menu.exec(editor, '')
+
+    resolveInfo({ title: 'Docs', iconImgSrc: '' })
+    await pending
+
+    expect(editor.children[0]).toMatchObject({
+      type: 'paragraph',
+      children: [{ text: 'bold ', bold: true }],
+    })
+    expect(editor.children[2]).toMatchObject({
+      type: 'paragraph',
+      children: [{ text: ' tail', italic: true }],
+    })
+    expect(linkCards(editor)).toHaveLength(1)
+  })
+
+  it('converts a paragraph that only contains the link', async () => {
+    const { editor, menu, resolveInfo } = createHarness([
+      {
+        type: 'paragraph',
+        children: [{ type: 'link', url: LINK_URL, children: [{ text: LINK_TEXT }] }],
+      },
+    ])
+    const pending = menu.exec(editor, '')
+
+    resolveInfo({ title: 'Docs', iconImgSrc: '' })
+    await pending
+
+    expect(editor.children.map(node => node.type)).toEqual(['link-card', 'paragraph'])
+    expect(Node.string(editor.children[1])).toBe('')
+    expect(links(editor)).toHaveLength(0)
+  })
+
+  it.each([
+    { type: 'header1', expected: ['header1', 'link-card', 'header1'] },
+    { type: 'blockquote', expected: ['blockquote', 'link-card', 'blockquote'] },
+    // The plugin normalizer adds a paragraph after the card before a list item.
+    { type: 'list-item', expected: ['list-item', 'link-card', 'paragraph', 'list-item'] },
+  ])(
+    'converts a link inside a top-level $type',
+    async ({ type, expected }) => {
+      const { editor, menu, resolveInfo } = createHarness([
+        {
+          type,
+          children: [
+            { text: 'before ' },
+            { type: 'link', url: LINK_URL, children: [{ text: LINK_TEXT }] },
+            { text: ' after' },
+          ],
+        },
+      ], [0, 1, 0])
+      const pending = menu.exec(editor, '')
+
+      resolveInfo({ title: 'Docs', iconImgSrc: '' })
+      await pending
+
+      expect(editor.children.map(node => node.type)).toEqual(expected)
+      expect(linkCards(editor)).toHaveLength(1)
+      expect(links(editor)).toHaveLength(0)
+    }
+  )
+
+  it('does not convert a link nested in a table cell', async () => {
+    const { editor, menu, getCalls } = createHarness()
+    const linkNode = { type: 'link', url: LINK_URL, children: [{ text: LINK_TEXT }] }
+
+    editor.children = [
+      {
+        type: 'table',
+        children: [
+          {
+            type: 'table-row',
+            children: [{ type: 'table-cell', children: [{ type: 'paragraph', children: [linkNode] }] }],
+          },
+        ],
+      },
+    ]
+    editor.select({ path: [0, 0, 0, 0, 0], offset: 0 })
+
+    await menu.exec(editor, '')
+
+    expect(getCalls()).toBe(0)
+    expect(linkCards(editor)).toHaveLength(0)
+    expect(links(editor)).toHaveLength(1)
+    expect(editor.children.map(node => node.type)).toEqual(['table'])
   })
 
   it('does not touch another paragraph edited during the request', async () => {
@@ -205,16 +332,20 @@ describe('link-card async conversion', () => {
   it('keeps the link when the request fails', async () => {
     const { editor, menu, rejectInfo } = createHarness()
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const pending = menu.exec(editor, '')
 
-    rejectInfo(new Error('network'))
-    await pending
+    try {
+      const pending = menu.exec(editor, '')
 
-    expect(error).toHaveBeenCalled()
-    expect(linkCards(editor)).toHaveLength(0)
-    expect(links(editor)).toHaveLength(1)
-    expect(paragraphTexts(editor)).toEqual(['Example tail', 'second'])
-    error.mockRestore()
+      rejectInfo(new Error('network'))
+      await pending
+
+      expect(error).toHaveBeenCalled()
+      expect(linkCards(editor)).toHaveLength(0)
+      expect(links(editor)).toHaveLength(1)
+      expect(paragraphTexts(editor)).toEqual(['Example tail', 'second'])
+    } finally {
+      error.mockRestore()
+    }
   })
 
   it('does nothing when the editor is destroyed before the request resolves', async () => {
