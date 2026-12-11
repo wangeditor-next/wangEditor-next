@@ -16,16 +16,25 @@ import { PARSE_STYLE_HTML_FN_LIST } from './index'
  * @param editor editor
  * @returns slate text
  */
-function parseTextElemHtml($text: Dom7Array, editor: IDomEditor): Text {
-  if ($text.parents('pre').length === 0) {
-    // 不在 <pre> 内部
-    // 1. 去掉 html 格式化带来的换行和 tab；2. 将 <br> 替换为 `\n`
-    // 注意不能压缩普通空格，否则会丢失连续空格和 emsp 等宽字符
-    $text[0].innerHTML = $text[0].innerHTML.replace(/[\r\n\t]+/g, '').replace(/<br>/g, '\n')
+function parseTextElemHtml(
+  $text: Dom7Array,
+  editor: IDomEditor,
+  preserveWhitespace = false,
+): Text {
+  const elem = $text[0]
+
+  if (preserveWhitespace) {
+    // Inline clipboard mode has already normalized authored whitespace and
+    // hoisted nested breaks. Keep the remaining content intact.
+    Array.from(elem.querySelectorAll('br')).forEach(br => br.replaceWith('\n'))
+  } else if ($text.parents('pre').length === 0) {
+    // 去掉 html 格式化带来的换行和 tab；注意不能压缩普通空格，
+    // 否则会丢失连续空格和 emsp 等宽字符
+    elem.innerHTML = elem.innerHTML.replace(/[\r\n\t]+/g, '').replace(/<br>/g, '\n')
   }
 
   // 用 textContent ，不能用 .text() 。后者无法识别 text 开头和末尾的 &nbsp;
-  let text = $text[0].textContent || ''
+  let text = elem.textContent || ''
 
   // 把 charCode 160 的空格（`&nbsp` 转换的），替换为 charCode 32 的空格（JS 默认的）
   text = replaceSpace160(text)

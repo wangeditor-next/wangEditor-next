@@ -46,7 +46,11 @@ function tryInsertTextToChildrenLastItem(children: Descendant[], str: string): b
  * @param $elem $elem
  * @param editor editor
  */
-function genChildren($elem: Dom7Array, editor: IDomEditor): Descendant[] {
+function genChildren(
+  $elem: Dom7Array,
+  editor: IDomEditor,
+  preserveWhitespace: boolean,
+): Descendant[] {
   const children: Descendant[] = []
 
   // void node（ html 中编辑的，如 video 的 html 中会有 data-w-e-is-void 属性 ），不需要生成 children
@@ -83,7 +87,7 @@ function genChildren($elem: Dom7Array, editor: IDomEditor): Descendant[] {
 
       // 其他 elem
       const $child = $(child)
-      const parsedRes = parseElemHtml($child, editor)
+      const parsedRes = parseElemHtml($child, editor, preserveWhitespace)
 
       if (Array.isArray(parsedRes)) {
         parsedRes.forEach(el => children.push(el))
@@ -150,8 +154,12 @@ function getParser($elem: Dom7Array): ParseElemHtmlFnType {
  * @param editor editor
  * @returns slate element
  */
-function parseCommonElemHtml($elem: Dom7Array, editor: IDomEditor): Element[] {
-  const children = genChildren($elem, editor)
+function parseCommonElemHtml(
+  $elem: Dom7Array,
+  editor: IDomEditor,
+  preserveWhitespace = false,
+): Element[] {
+  const children = genChildren($elem, editor, preserveWhitespace)
 
   // parse
   const parser = getParser($elem)

@@ -3,7 +3,7 @@
  * @author wangfupeng
  */
 
-import { Editor, Range, Transforms } from 'slate'
+import { Editor, Path, Range, Transforms } from 'slate'
 
 import { DomEditor } from '../../editor/dom-editor'
 import { IDomEditor } from '../../editor/interface'
@@ -83,7 +83,15 @@ function handleBeforeInput(e: Event, textarea: TextArea, editor: IDomEditor) {
     const isLastNotTableCell = selectedElems[selectedElems.length - 1].type !== 'table-cell'
 
     // 如果选中的是开头表格，并且最后不是 table-cell ，则不处理，防止选区包含部分 table 时误删 table 单元格
-    if (isTableSelected && isLastNotTableCell) { return }
+    if (isTableSelected && isLastNotTableCell) {
+      if (type !== 'insertFromPaste') { return }
+      const cell = Editor.above(editor, {
+        at: selection.anchor,
+        match: node => DomEditor.checkNodeType(node, 'table-cell'),
+      })
+
+      if (!cell || !Path.isAncestor(cell[1], selection.focus.path)) { return }
+    }
 
     // COMPAT: If the selection is expanded, even if the command seems like
     // a delete forward/backward command it should delete the selection.
