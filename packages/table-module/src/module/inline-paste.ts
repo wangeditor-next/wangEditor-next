@@ -19,7 +19,9 @@ function fitParagraph(editor: IDomEditor, paragraph: Element, textLength: number
   for (const [leaf, path] of Node.texts(paragraph)) {
     if (remaining <= leaf.text.length) {
       // A UTF-16 budget may end in the middle of a surrogate pair.
-      const offset = (leaf.text.codePointAt(remaining - 1) || 0) > 0xffff ? remaining - 1 : remaining
+      const previousUnit = leaf.text.charCodeAt(remaining - 1)
+      const endsBetweenPair = previousUnit >= 0xd800 && previousUnit <= 0xdbff
+      const offset = endsBetweenPair ? remaining - 1 : remaining
 
       if (offset === 0 && remaining === budget) { return null }
       const children = Node.fragment(paragraph, {

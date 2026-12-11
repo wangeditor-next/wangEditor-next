@@ -7,7 +7,7 @@ import { Dom7Array } from 'dom7'
 import { Text } from 'slate'
 
 import { IDomEditor } from '../editor/interface'
-import { keepsAuthoredNewline, replaceSpace160 } from './helper'
+import { replaceSpace160 } from './helper'
 import { PARSE_STYLE_HTML_FN_LIST } from './index'
 
 /**
@@ -16,23 +16,22 @@ import { PARSE_STYLE_HTML_FN_LIST } from './index'
  * @param editor editor
  * @returns slate text
  */
-function parseTextElemHtml($text: Dom7Array, editor: IDomEditor): Text {
+function parseTextElemHtml(
+  $text: Dom7Array,
+  editor: IDomEditor,
+  preserveWhitespace = false,
+): Text {
   const elem = $text[0]
 
-  if (!keepsAuthoredNewline(elem)) {
+  if (preserveWhitespace) {
+    // Inline clipboard mode has already normalized authored whitespace and
+    // hoisted nested breaks. Keep the remaining content intact.
+    Array.from(elem.querySelectorAll('br')).forEach(br => br.replaceWith('\n'))
+  } else if ($text.parents('pre').length === 0) {
     // 去掉 html 格式化带来的换行和 tab；注意不能压缩普通空格，
     // 否则会丢失连续空格和 emsp 等宽字符
-    const walker = document.createTreeWalker(elem, NodeFilter.SHOW_TEXT)
-    const textNodes: CharacterData[] = []
-
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      textNodes.push(node as CharacterData)
-    }
-    textNodes.forEach(node => { node.data = node.data.replace(/[\r\n\t]+/g, '') })
+    elem.innerHTML = elem.innerHTML.replace(/[\r\n\t]+/g, '').replace(/<br>/g, '\n')
   }
-
-  // <br> 还原为换行字符，而不是当作 HTML 标签处理
-  Array.from(elem.querySelectorAll('br')).forEach(br => br.replaceWith('\n'))
 
   // 用 textContent ，不能用 .text() 。后者无法识别 text 开头和末尾的 &nbsp;
   let text = elem.textContent || ''

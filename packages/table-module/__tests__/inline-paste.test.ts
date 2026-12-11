@@ -105,6 +105,15 @@ describe('inline clipboard HTML in a table cell (#1053)', () => {
     expect(editor.getHtml()).toMatch(/<a [^>]*href="\/docs"[^>]*>B<\/a>/)
   })
 
+  it('keeps a complete surrogate pair when it exactly fits maxLength', () => {
+    const editor = setup({ maxLength: 4 }, 'A')
+    const emoji = '\u{1F600}'
+
+    paste(editor, `<a href="/docs">B${emoji}C</a>`, `B${emoji}C`)
+    expect(Node.string(cell(editor))).toBe(`AB${emoji}`)
+    expect(editor.getHtml()).toContain(`>B${emoji}</a>`)
+  })
+
   it.each([
     [1, 'A'],
     [2, 'A<strong>甲</strong>'],

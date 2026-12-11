@@ -203,7 +203,7 @@ export function htmlToContent(editor: IDomEditor, html = '', mode?: 'inline'): D
     ) {
       paragraph.appendChild(document.createTextNode(''))
     }
-    const parsed = parseElemHtml($(paragraph), editor)
+    const parsed = parseElemHtml($(paragraph), editor, true)
 
     return Array.isArray(parsed) ? parsed : [parsed]
   }

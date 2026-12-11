@@ -16,9 +16,6 @@ export function replaceSpace160(str: string): string {
   return res
 }
 
-// CSS white-space values that keep authored newlines as line breaks.
-const KEEP_NEWLINE_WHITE_SPACE = ['pre', 'pre-wrap', 'pre-line', 'break-spaces']
-
 /**
  * Resolve the effective white-space value from the nearest declaration.
  * Inline styles win over the legacy <pre> default, so a child can opt out with
@@ -41,13 +38,4 @@ export function getWhiteSpaceValue(elem: Element | null): string {
   }
 
   return 'normal'
-}
-
-/**
- * Whether authored newlines inside the element are content rather than
- * HTML formatting whitespace.
- * @param elem element to check
- */
-export function keepsAuthoredNewline(elem: Element | null): boolean {
-  return KEEP_NEWLINE_WHITE_SPACE.includes(getWhiteSpaceValue(elem))
 }
