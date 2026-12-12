@@ -2001,6 +2001,126 @@ test.describe('Basic Editor', () => {
 
     await expect(page.getByTestId('editor-html')).toContainText('pasted text')
   })
+  test('pastes inline HTML from the clipboard into a table cell', async ({ page }) => {
+    await setEditorHtml(page, '<table><tr><td>起</td></tr></table>')
+    const cell = getEditable(page).locator('td').first()
+    const selection = () => page.evaluate(() => (window as any).wangEditorExampleBridge.editor.selection)
+    const start = { path: [0, 0, 0, 0, 0], offset: 1 }
+    const end = { path: [0, 0, 0, 0, 1], offset: 1 }
+
+    await cell.click()
+    await page.keyboard.press('End')
+    await expect.poll(selection).toEqual({ anchor: start, focus: start })
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.evaluate(async () => {
+      const html = new Blob(['<strong>甲</strong>'], { type: 'text/html' })
+
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': html })])
+    })
+    await page.keyboard.press('Control+V')
+    await expect(cell).toHaveText('起甲')
+    await expect(cell.locator('strong')).toHaveText('甲')
+    await expect.poll(selection).toEqual({ anchor: end, focus: end })
+
+    const pastedHtml = await page.evaluate(() => (window as any).wangEditorExampleBridge.editor.getHtml())
+
+    expect(pastedHtml).toContain('<p>起<strong>甲</strong></p>')
+    await page.keyboard.press('Control+z')
+    await expect(cell).toHaveText('起')
+    await expect.poll(selection).toEqual({ anchor: start, focus: start })
+    await setEditorHtml(page, pastedHtml)
+    await expect(cell).toHaveText('起甲')
+    await expect(cell.locator('strong')).toHaveText('甲')
+  })
+
+  for (const scenario of [
+    { name: 'empty HTML with plain text', html: '<span></span>', plain: 'P', expected: 'APC', text: 'APC' },
+    { name: 'empty HTML without plain text', html: '<span></span>', plain: '', expected: 'ABC', text: 'ABC' },
+    { name: 'rejected HTML', html: '<strong>private</strong>', plain: 'private', reject: true, expected: 'ABC', text: 'ABC' },
+    { name: 'visible whitespace', html: '<strong>one</strong>\n<em>two</em>', plain: 'one two',
+      expected: 'A<strong>one</strong> <em>two</em>C', text: 'Aone twoC' },
+    { name: 'unwrapped filtered text', html: '前<strong>old</strong>后', plain: '前old后',
+      unwrap: true, expected: 'A前<strong>new</strong>后C', text: 'A前new后C' },
+    { name: 'one character remaining', html: '<strong>甲乙</strong>', plain: '甲乙', maxLength: 4,
+      expected: 'A<strong>甲</strong>C', text: 'A甲C' },
+    { name: 'at the length limit', html: '<strong>甲乙</strong>', plain: '甲乙', maxLength: 3,
+      expected: 'ABC', text: 'ABC' },
+  ]) {
+    test(`pastes over a selection in one table cell: ${scenario.name}`, async ({ page }) => {
+      await setEditorHtml(page, '<table><tr><td>ABC</td></tr></table>')
+      const cell = getEditable(page).locator('td').first()
+
+      await cell.click()
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+      const before = await page.evaluate(async c => {
+        const editor = (window as any).wangEditorExampleBridge.editor
+        const config = editor.getConfig()
+        const path = [0, 0, 0, 0, 0]
+        const selection = { anchor: { path, offset: 1 }, focus: { path, offset: 2 } }
+        const text = document.querySelector('[contenteditable=true] td [data-slate-string]')!.firstChild!
+
+        editor.select(selection)
+        window.getSelection()!.setBaseAndExtent(text, 1, text, 2)
+        if (c.maxLength) { config.maxLength = c.maxLength }
+        if (c.reject) { config.sanitizeHtml = () => '' }
+        if (c.unwrap) {
+          // Unwrap paragraphs with the DOM so the fixture does not hand-roll tag stripping.
+          config.sanitizeHtml = (html: string) => {
+            const template = document.createElement('template')
+
+            template.innerHTML = html
+            const paragraphs = template.content.querySelectorAll('p')
+
+            paragraphs.forEach(p => p.replaceWith(...Array.from(p.childNodes)))
+            const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT)
+
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              const textNode = node as Text
+
+              textNode.data = textNode.data.replace('old', 'new')
+            }
+            return template.innerHTML
+          }
+        }
+        const flavors: Record<string, Blob> = { 'text/html': new Blob([c.html], { type: 'text/html' }) }
+
+        if (c.plain) { flavors['text/plain'] = new Blob([c.plain], { type: 'text/plain' }) }
+        await navigator.clipboard.write([new ClipboardItem(flavors)])
+        return { selection, undos: editor.history.undos.length }
+      }, scenario)
+
+      // Wait for a trusted event even in the cases where the editor must do nothing.
+      await cell.evaluate(el => {
+        (window as any).cellPaste = new Promise(resolve => {
+          el.closest('[contenteditable=true]')!.addEventListener('paste', event => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve(event.isTrusted)))
+          }, { once: true })
+        })
+      })
+      await page.keyboard.press('Control+V')
+      expect(await page.evaluate(() => (window as any).cellPaste)).toBe(true)
+      const after = await page.evaluate(() => {
+        const editor = (window as any).wangEditorExampleBridge.editor
+
+        return { html: editor.getHtml(), selection: editor.selection, undos: editor.history.undos.length }
+      })
+
+      expect(after.html).toContain(`<p>${scenario.expected}</p>`)
+      if (scenario.expected === 'ABC') {
+        expect(after.selection).toEqual(before.selection)
+        expect(after.undos).toBe(before.undos)
+      } else {
+        expect(after.undos).toBe(before.undos + 1)
+        expect(after.selection.anchor).toEqual(after.selection.focus)
+        await page.keyboard.press('Control+z')
+        await expect(cell).toHaveText('ABC')
+        expect(await page.evaluate(() => (window as any).wangEditorExampleBridge.editor.selection)).toEqual(before.selection)
+        await setEditorHtml(page, after.html)
+        await expect(cell).toHaveText(scenario.text)
+      }
+    })
+  }
+
 
   test('handles image drag and drop', async ({ page }) => {
     await dropImage(page)

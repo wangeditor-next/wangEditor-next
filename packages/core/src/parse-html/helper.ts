@@ -15,3 +15,27 @@ export function replaceSpace160(str: string): string {
 
   return res
 }
+
+/**
+ * Resolve the effective white-space value from the nearest declaration.
+ * Inline styles win over the legacy <pre> default, so a child can opt out with
+ * `white-space: normal` or `nowrap`.
+ * @param elem element to start from
+ * @returns lower-case white-space value, `normal` when nothing declares it
+ */
+export function getWhiteSpaceValue(elem: Element | null): string {
+  let current: Element | null = elem
+
+  while (current) {
+    const inline = (current as HTMLElement).style?.whiteSpace?.trim().toLowerCase()
+
+    // `inherit` / `unset` take the parent value, `initial` is always normal.
+    if (inline && inline !== 'inherit' && inline !== 'unset') {
+      return inline === 'initial' ? 'normal' : inline
+    }
+    if (current.nodeName === 'PRE') { return 'pre' }
+    current = current.parentElement
+  }
+
+  return 'normal'
+}
