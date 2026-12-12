@@ -7,6 +7,7 @@ import Boot from '../../../packages/editor/src/Boot'
 import { ICreateEditorOption, ICreateToolbarOption } from '../../../packages/editor/src/create'
 import { createEditor, createToolbar } from '../../../packages/editor/src/index'
 import { DOMElement } from '../../../packages/editor/src/utils/dom'
+import flushPromises from '../../../tests/utils/flush-promises'
 
 function customCreateEditor(config: Partial<ICreateEditorOption> = {}) {
   const editorContainer = document.createElement('div')
@@ -385,5 +386,63 @@ describe('create editor and toolbar', () => {
     expect(roundTripHtml).not.toMatch(/<figure data-w-e-type="video"[^>]*style=/)
     expect(roundTripHtml).not.toMatch(/<table[^>]*style=/)
     expect(roundTripHtml).not.toMatch(/<tr[^>]*style=/)
+  })
+
+  test('can recreate editor and toolbar on the same containers after destroy', async () => {
+    const editorContainer = document.createElement('div')
+    const toolbarContainer = document.createElement('div')
+
+    document.body.append(editorContainer, toolbarContainer)
+
+    const firstEditor = createEditor({
+      selector: editorContainer,
+      html: '<p>first</p>',
+    })
+
+    createToolbar({ editor: firstEditor, selector: toolbarContainer })
+    await flushPromises()
+    firstEditor.destroy()
+
+    const secondEditor = createEditor({
+      selector: editorContainer,
+      html: '<p>second</p>',
+    })
+
+    createToolbar({ editor: secondEditor, selector: toolbarContainer })
+    await flushPromises()
+
+    expect(secondEditor.getHtml()).toContain('<p>second</p>')
+    expect(editorContainer.getAttribute('data-w-e-textarea')).toBe('true')
+    expect(toolbarContainer.getAttribute('data-w-e-toolbar')).toBe('true')
+
+    secondEditor.select({ path: [0, 0], offset: 0 })
+    secondEditor.insertText('new ')
+    expect(secondEditor.getHtml()).toContain('<p>new second</p>')
+
+    secondEditor.destroy()
+  })
+
+  test('destroys a headless editor without a textarea', async () => {
+    const onDestroyed = vi.fn()
+    const editor = createEditor({
+      content: [{ type: 'paragraph', children: [{ text: 'headless' }] }],
+      config: { onDestroyed },
+    })
+
+    expect(() => editor.destroy()).not.toThrow()
+    expect(editor.isDestroyed).toBe(true)
+    expect(onDestroyed).toHaveBeenCalledTimes(1)
+  })
+
+  test('destroy is idempotent and emits destroyed once', async () => {
+    const editor = customCreateEditor()
+    const onDestroyed = vi.fn()
+
+    editor.on('destroyed', onDestroyed)
+    await flushPromises()
+
+    editor.destroy()
+    expect(() => editor.destroy()).not.toThrow()
+    expect(onDestroyed).toHaveBeenCalledTimes(1)
   })
 })

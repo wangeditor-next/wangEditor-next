@@ -2697,3 +2697,63 @@ test.describe('Multi Editors', () => {
     await expect(page.locator('#content-view-2')).toContainText('编辑器2xyz')
   })
 })
+
+test.describe('Editor lifecycle', () => {
+  test('destroys and recreates the editor on the same containers without page errors', async ({ page }) => {
+    const pageErrors: string[] = []
+
+    page.on('pageerror', err => {
+      pageErrors.push(err?.stack || err?.message || String(err))
+    })
+
+    await page.goto('/examples/default-mode.html')
+
+    // Create and destroy in the same task, before the async hoverbar/toolbar
+    // initialization microtasks can run.
+    await page.evaluate(() => {
+      const globalWindow = window as any
+      const editorContainer = document.querySelector('#editor-text-area')
+      const toolbarContainer = document.querySelector('#editor-toolbar')
+
+      if (!editorContainer || !toolbarContainer) {
+        throw new Error('editor containers are missing')
+      }
+
+      const editor = globalWindow.wangEditor.createEditor({
+        selector: editorContainer,
+        html: '<p>first</p>',
+      })
+
+      globalWindow.wangEditor.createToolbar({
+        editor,
+        selector: toolbarContainer,
+      })
+      editor.destroy()
+    })
+
+    await page.waitForTimeout(300)
+    expect(pageErrors).toEqual([])
+
+    await page.evaluate(() => {
+      const globalWindow = window as any
+      const editor = globalWindow.wangEditor.createEditor({
+        selector: document.querySelector('#editor-text-area'),
+        html: '<p>second</p>',
+      })
+      const toolbar = globalWindow.wangEditor.createToolbar({
+        editor,
+        selector: document.querySelector('#editor-toolbar'),
+      })
+
+      globalWindow.__lifecycle = { editor, toolbar }
+    })
+
+    await expect(getEditable(page)).toBeVisible()
+    await focusEditor(page)
+    await page.keyboard.type('X')
+    await expect.poll(() => page.evaluate(() => {
+      return (window as any).__lifecycle?.editor?.getHtml() || ''
+    })).toContain('X')
+    expect(pageErrors).toEqual([])
+  })
+})
