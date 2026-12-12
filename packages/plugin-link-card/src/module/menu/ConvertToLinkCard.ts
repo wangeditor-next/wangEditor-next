@@ -6,9 +6,7 @@
 import {
   DomEditor,
   IButtonMenu, IDomEditor,
-  SlateDescendant,
   SlateEditor,
-  SlateElement,
   SlateNode,
   SlatePath,
   SlateTransforms,
@@ -109,10 +107,7 @@ class ConvertToLinkCard implements IButtonMenu {
       const selectionInLink = selection != null
         && SlatePath.isAncestor(linkPath, selection.anchor.path)
         && SlatePath.isAncestor(linkPath, selection.focus.path)
-      const paragraphElement = paragraph as SlateElement
       const index = linkPath[linkPath.length - 1]
-      const before = paragraphElement.children.slice(0, index)
-      const after = paragraphElement.children.slice(index + 1)
       const linkCard: LinkCardElement = {
         type: 'link-card',
         link: url,
@@ -121,25 +116,46 @@ class ConvertToLinkCard implements IButtonMenu {
         iconImgSrc,
         children: [{ text: '' }],
       }
-      // Replace the paragraph with [before, card, after] as one atomic edit so
-      // the card stays at the link position even when the caret moved meanwhile.
-      const replacements: SlateDescendant[] = []
-      const cardIndex = before.length ? 1 : 0
-
-      if (before.length) { replacements.push({ ...paragraphElement, children: before }) }
-      replacements.push(linkCard)
-      if (after.length) { replacements.push({ ...paragraphElement, children: after }) }
+      const properties = SlateNode.extractProps(paragraph)
 
       SlateEditor.withoutNormalizing(editor, () => {
-        SlateTransforms.removeNodes(editor, { at: paragraphPath })
-        SlateTransforms.insertNodes(editor, replacements, { at: paragraphPath })
+        // Isolate the tracked link in its own block with split operations.
+        // Surviving siblings stay in the operation tree, so their path refs
+        // and a selection moved into them remain valid while other async
+        // conversions are still pending.
+        let cardPath = paragraphPath
+
+        if (index > 0) {
+          editor.apply({
+            type: 'split_node',
+            path: paragraphPath,
+            position: index,
+            properties,
+          })
+          cardPath = SlatePath.next(paragraphPath)
+        }
+
+        editor.apply({
+          type: 'split_node',
+          path: cardPath,
+          position: 1,
+          properties,
+        })
+
+        const isolatedLinkPath = linkPathRef.current
+
+        if (isolatedLinkPath == null) { return }
+
+        // Only the isolated link and its now-empty host are removed. The
+        // blocks before and after it are never deleted or recreated.
+        SlateTransforms.removeNodes(editor, { at: isolatedLinkPath })
+        SlateTransforms.removeNodes(editor, { at: cardPath })
+        SlateTransforms.insertNodes(editor, linkCard, { at: cardPath })
 
         // If the caret was inside the removed link, or removing nodes cleared
         // an existing selection, focus the inserted card (void with one empty
         // text child) so no stale selection remains.
         if (selectionInLink || (hadSelection && editor.selection == null)) {
-          const cardPath = [paragraphPath[0] + cardIndex]
-
           SlateTransforms.select(editor, { path: cardPath.concat(0), offset: 0 })
         }
       })

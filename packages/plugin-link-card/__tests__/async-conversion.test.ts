@@ -406,6 +406,72 @@ describe('link-card async conversion', () => {
     expect(links(editor)).toHaveLength(0)
   })
 
+  it.each([
+    ['first', 'second'],
+    ['second', 'first'],
+  ])(
+    'keeps both pending conversions when the %s link resolves first',
+    async (firstResolved, secondResolved) => {
+      const firstUrl = 'https://example.com/first'
+      const secondUrl = 'https://example.com/second'
+      const editor = withLinkCard(createEditor())
+      const resolvers = new Map<string, (value: { title: string; iconImgSrc: string }) => void>()
+
+      editor.getMenuConfig = (() => ({
+        getLinkCardInfo: (_text: string, url: string) => new Promise(resolve => {
+          resolvers.set(url, resolve)
+        }),
+      })) as any
+      editor.children = [
+        {
+          type: 'paragraph',
+          children: [
+            { text: 'before ' },
+            { type: 'link', url: firstUrl, children: [{ text: 'First' }] },
+            { text: ' between ' },
+            { type: 'link', url: secondUrl, children: [{ text: 'Second' }] },
+            { text: ' after' },
+          ],
+        },
+      ]
+
+      const menu = new ConvertToLinkCard()
+
+      editor.select({ path: [0, 1, 0], offset: 0 })
+      const first = menu.exec(editor, '')
+
+      editor.select({ path: [0, 3, 0], offset: 0 })
+      const second = menu.exec(editor, '')
+
+      // The user moves into surviving text while both requests are pending.
+      editor.select({ path: [0, 4], offset: 3 })
+
+      const resolve = (url: string, title: string) => {
+        const resolver = resolvers.get(url)
+
+        expect(resolver).toBeDefined()
+
+        resolver!({ title, iconImgSrc: '' })
+      }
+
+      resolve(
+        firstResolved === 'first' ? firstUrl : secondUrl,
+        firstResolved === 'first' ? 'First card' : 'Second card'
+      )
+      await Promise.resolve()
+      resolve(
+        secondResolved === 'first' ? firstUrl : secondUrl,
+        secondResolved === 'first' ? 'First card' : 'Second card'
+      )
+      await Promise.all([first, second])
+
+      expect(linkCards(editor).map(card => card.title)).toEqual(['First card', 'Second card'])
+      expect(links(editor)).toHaveLength(0)
+      expect(paragraphTexts(editor)).toEqual(['before ', ' between ', ' after'])
+      expect(selectionTarget(editor)).toEqual({ type: 'paragraph', text: ' after', offset: 3 })
+    }
+  )
+
   it('restores the link and its text on undo', async () => {
     const { editor, menu, resolveInfo } = createHarness()
     const pending = menu.exec(editor, '')
