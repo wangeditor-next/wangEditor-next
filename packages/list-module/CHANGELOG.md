@@ -1,5 +1,13 @@
 # Change Log
 
+## 6.7.3
+
+### Patch Changes
+
+- Updated dependencies [c58cc04]
+- Updated dependencies [5c3b313]
+  - @wangeditor-next/core@6.7.3
+
 ## 6.7.2
 
 ### Patch Changes
