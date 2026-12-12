@@ -1,5 +1,14 @@
 # @wangeditor-next/yjs
 
+## 6.7.3
+
+### Patch Changes
+
+- 5c3b313: Keep automatic table size measurements out of undo and redo, including in collaborative editors. Measured dimensions still update and sync. Manual column and row size changes remain undoable.
+- Updated dependencies [c58cc04]
+- Updated dependencies [5c3b313]
+  - @wangeditor-next/core@6.7.3
+
 ## 6.7.2
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @wangeditor-next/plugin-formula
 
+## 6.7.3
+
+### Patch Changes
+
+- @wangeditor-next/editor@6.7.3
+
 ## 6.7.2
 
 ### Patch Changes
