@@ -397,10 +397,12 @@ class HoverBar {
    * 销毁 hoverbar
    */
   destroy() {
+    // A later updateView() can queue another changeHoverbarState timer after
+    // the first destroy, so cancel before the idempotent early return.
+    this.changeHoverbarState.cancel()
     if (this.destroyed) { return }
     this.destroyed = true
     // fix https://github.com/wangeditor-next/wangeditor-next-v5/issues/410
-    this.changeHoverbarState.cancel()
     // 销毁 DOM
     this.$elem.remove()
 

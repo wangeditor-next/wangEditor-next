@@ -5,6 +5,7 @@
 import flushPromises from '../../../../tests/utils/flush-promises'
 import createEditor from '../../src/create/create-editor'
 import createToolbar from '../../src/create/create-toolbar'
+import { DomEditor } from '../../src/editor/dom-editor'
 
 function createEditorWithHoverbar() {
   return createEditor({
@@ -27,6 +28,23 @@ function captureUnhandledRejections() {
   return {
     rejections,
     stop: () => { process.off('unhandledRejection', handler) },
+  }
+}
+
+function captureAsyncFailures() {
+  const failures: unknown[] = []
+  const onRejection = (reason: unknown) => { failures.push(reason) }
+  const onException = (error: unknown) => { failures.push(error) }
+
+  process.on('unhandledRejection', onRejection)
+  process.on('uncaughtException', onException)
+
+  return {
+    failures,
+    stop: () => {
+      process.off('unhandledRejection', onRejection)
+      process.off('uncaughtException', onException)
+    },
   }
 }
 
@@ -89,6 +107,30 @@ describe('editor lifecycle', () => {
     }
 
     expect(rejections).toEqual([])
+  })
+
+  test('does not reject when a hoverbar debounce is requeued before the second destroy', async () => {
+    const { failures, stop } = captureAsyncFailures()
+
+    try {
+      const editor = createEditorWithHoverbar()
+
+      await flushPromises()
+      const hoverbar = DomEditor.getHoverbar(editor)
+
+      if (hoverbar == null) { throw new Error('hoverbar missing') }
+
+      // Destroy the bar, requeue its debounce through updateView(), then
+      // destroy the editor. The second destroy must still cancel the timer.
+      hoverbar.destroy()
+      editor.updateView()
+      editor.destroy()
+      await new Promise(resolve => setTimeout(resolve, 250))
+    } finally {
+      stop()
+    }
+
+    expect(failures).toEqual([])
   })
 
   test('cancels the toolbar debounce when destroyed before its microtask', async () => {
