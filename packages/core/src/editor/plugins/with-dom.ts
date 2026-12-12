@@ -102,11 +102,15 @@ export const withDOM = <T extends Editor>(editor: T) => {
     // 销毁相关实例（会销毁 DOM）
     if (e.isDestroyed) { return }
     // fix https://github.com/wangeditor-next/wangeditor-next-v5/issues/457
-    const textarea = DomEditor.getTextarea(e)
+    // A headless editor (no selector) has no textarea, but must still be
+    // destroyable and emit DESTROYED.
+    const textarea = EDITOR_TO_TEXTAREA.get(e)
 
-    textarea.destroy()
-    EDITOR_TO_TEXTAREA.delete(e)
-    TEXTAREA_TO_EDITOR.delete(textarea)
+    if (textarea) {
+      textarea.destroy()
+      EDITOR_TO_TEXTAREA.delete(e)
+      TEXTAREA_TO_EDITOR.delete(textarea)
+    }
 
     const toolbar = DomEditor.getToolbar(e)
 

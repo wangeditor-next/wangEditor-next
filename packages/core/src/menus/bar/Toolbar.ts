@@ -42,6 +42,8 @@ class Toolbar {
 
   private lngListen: () => void = () => {}
 
+  private destroyed = false
+
   constructor(boxSelector: string | DOMElement, config: Partial<IToolbarConfig>) {
     this.config = config
 
@@ -60,6 +62,10 @@ class Toolbar {
 
     // 异步，否则拿不到 editor 实例
     promiseResolveThen(() => {
+      const editor = this.getActiveEditor()
+
+      if (editor == null) { return }
+
       // 首次初始化
       this.initToolbar()
 
@@ -67,8 +73,6 @@ class Toolbar {
       this.lngListen = i18nListenLanguage(() => this.initToolbar())
 
       // 监听 editor onchange
-      const editor = this.getEditorInstance()
-
       editor.on(EditorEvents.CHANGE, this.changeToolbarState)
       editor.on(EditorEvents.FULLSCREEN, this.syncToolbarState)
       editor.on(EditorEvents.UNFULLSCREEN, this.syncToolbarState)
@@ -85,6 +89,8 @@ class Toolbar {
 
   // 初始化工具栏
   private initToolbar() {
+    if (this.destroyed) { return }
+
     // 清空menu缓存
     this.menus = {}
     // 清空elem
@@ -286,6 +292,15 @@ class Toolbar {
     }
   }
 
+  private getActiveEditor(): IDomEditor | null {
+    if (this.destroyed) { return null }
+
+    const editor = TOOLBAR_TO_EDITOR.get(this)
+
+    if (editor == null || editor.isDestroyed) { return null }
+    return editor
+  }
+
   private getEditorInstance(): IDomEditor {
     const editor = TOOLBAR_TO_EDITOR.get(this)
 
@@ -310,6 +325,11 @@ class Toolbar {
    * 销毁 toolbar
    */
   destroy() {
+    if (this.destroyed) { return }
+    this.destroyed = true
+
+    this.changeToolbarState.cancel()
+
     // 销毁 DOM
     this.$toolbar.remove()
 
