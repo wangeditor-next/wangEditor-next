@@ -1,5 +1,28 @@
 # Change Log
 
+## 6.7.3
+
+### Patch Changes
+
+- Updated dependencies [c58cc04]
+- Updated dependencies [5c3b313]
+  - @wangeditor-next/core@6.7.3
+
+## 6.7.2
+
+### Patch Changes
+
+- Updated dependencies [c2f4f4b]
+- Updated dependencies [39aeabf]
+  - @wangeditor-next/core@6.7.2
+
+## 6.7.1
+
+### Patch Changes
+
+- e9b9ee7: Preserve ordinary link URLs containing literal HTML entities or double quotes when exporting and reloading HTML.
+  - @wangeditor-next/core@6.7.1
+
 ## 6.7.0
 
 ### Patch Changes

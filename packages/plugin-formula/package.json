@@ -1,6 +1,6 @@
 {
   "name": "@wangeditor-next/plugin-formula",
-  "version": "6.7.0",
+  "version": "6.7.3",
   "description": "wangEditor next formula 公式",
   "author": "cycleccc <2991205548@qq.com>",
   "type": "module",
@@ -40,11 +40,11 @@
     "url": "https://github.com/wangeditor-next/wangEditor-next/issues"
   },
   "devDependencies": {
-    "katex": "^0.16.0"
+    "katex": "^0.19.1"
   },
   "peerDependencies": {
     "@wangeditor-next/editor": "workspace:^",
-    "katex": "^0.16.0",
+    "katex": "^0.16.0 || >=0.18.2 <0.18.11 || ^0.19.0",
     "snabbdom": "^3.6.0"
   },
   "dependencies": {

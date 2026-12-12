@@ -1,5 +1,30 @@
 # Change Log
 
+## 6.7.3
+
+### Patch Changes
+
+- c58cc04: Preserve text, visible spaces and formatting when pasting inline HTML into a table cell, including when replacing a selection or approaching the editor's length limit. An empty paste leaves the selection intact.
+- 5c3b313: Keep automatic table size measurements out of undo and redo, including in collaborative editors. Measured dimensions still update and sync. Manual column and row size changes remain undoable.
+- Updated dependencies [c58cc04]
+- Updated dependencies [5c3b313]
+  - @wangeditor-next/core@6.7.3
+
+## 6.7.2
+
+### Patch Changes
+
+- 39aeabf: fix(table): serialize rectangular table selections for Copy/Cut and keep the Cut source when the transfer cannot be verified
+- Updated dependencies [c2f4f4b]
+- Updated dependencies [39aeabf]
+  - @wangeditor-next/core@6.7.2
+
+## 6.7.1
+
+### Patch Changes
+
+- @wangeditor-next/core@6.7.1
+
 ## 6.7.0
 
 ### Patch Changes

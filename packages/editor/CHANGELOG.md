@@ -1,5 +1,46 @@
 # Change Log
 
+## 6.7.3
+
+### Patch Changes
+
+- Updated dependencies [c58cc04]
+- Updated dependencies [5c3b313]
+  - @wangeditor-next/table-module@6.7.3
+  - @wangeditor-next/core@6.7.3
+  - @wangeditor-next/basic-modules@6.7.3
+  - @wangeditor-next/code-highlight@6.7.3
+  - @wangeditor-next/list-module@6.7.3
+  - @wangeditor-next/upload-image-module@6.7.3
+  - @wangeditor-next/video-module@6.7.3
+
+## 6.7.2
+
+### Patch Changes
+
+- Updated dependencies [c2f4f4b]
+- Updated dependencies [39aeabf]
+  - @wangeditor-next/core@6.7.2
+  - @wangeditor-next/table-module@6.7.2
+  - @wangeditor-next/basic-modules@6.7.2
+  - @wangeditor-next/code-highlight@6.7.2
+  - @wangeditor-next/list-module@6.7.2
+  - @wangeditor-next/upload-image-module@6.7.2
+  - @wangeditor-next/video-module@6.7.2
+
+## 6.7.1
+
+### Patch Changes
+
+- Updated dependencies [e9b9ee7]
+  - @wangeditor-next/basic-modules@6.7.1
+  - @wangeditor-next/code-highlight@6.7.1
+  - @wangeditor-next/core@6.7.1
+  - @wangeditor-next/list-module@6.7.1
+  - @wangeditor-next/table-module@6.7.1
+  - @wangeditor-next/upload-image-module@6.7.1
+  - @wangeditor-next/video-module@6.7.1
+
 ## 6.7.0
 
 ### Patch Changes

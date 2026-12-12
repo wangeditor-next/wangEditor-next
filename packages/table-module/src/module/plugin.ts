@@ -17,6 +17,8 @@ import {
 } from 'slate'
 
 import { isSupportedTableCellBlock, normalizeTableContent } from './helpers'
+import { insertInlineCellHtml } from './inline-paste'
+import { withRectangularClipboard } from './rectangular-clipboard'
 import { TableCursor } from './table-cursor'
 import { bindTableVerticalNavigation } from './vertical-navigation'
 import { EDITOR_TO_SELECTION } from './weak-maps'
@@ -36,23 +38,30 @@ function isSupportedCellFragment(editor: IDomEditor, fragment: Descendant[]): bo
   )
 }
 
-function parseSupportedCellBlockHtml(editor: IDomEditor, html: string): Descendant[] | null {
-  if (!html || !/<(p|ol|ul|li|pre|figure)\b/i.test(html)) {
-    return null
+function insertSupportedCellHtml(editor: IDomEditor, data: DataTransfer, html: string): boolean {
+  if (!html) {
+    return false
   }
 
-  const container = document.createElement('div')
+  const template = document.createElement('template')
+  const container = template.content
 
-  container.innerHTML = html
+  template.innerHTML = html
   // Keep the established image paste path, which handles uploads and
   // browser-specific image payloads outside the block-fragment parser.
   if (container.querySelector('table, img')) {
-    return null
+    return false
+  }
+
+  if (!container.querySelector('p, ol, ul, li, pre, figure')) {
+    return insertInlineCellHtml(editor, template, html, data.getData('text/plain'))
   }
 
   const fragment = htmlToContent(editor, html)
 
-  return isSupportedCellFragment(editor, fragment) ? fragment : null
+  if (!isSupportedCellFragment(editor, fragment)) { return false }
+  Transforms.insertFragment(editor, fragment)
+  return true
 }
 
 function parseSupportedSlateFragment(
@@ -485,16 +494,14 @@ function withTable<T extends IDomEditor>(editor: T): T {
       return
     }
 
-    const fragment = data.getData('application/x-slate-fragment')
+    const fragment = parseSupportedSlateFragment(newEditor, data.getData('application/x-slate-fragment'))
     const html = data.getData('text/html')
-    const structuredFragment =
-      parseSupportedSlateFragment(newEditor, fragment) ||
-      parseSupportedCellBlockHtml(newEditor, html)
 
-    if (structuredFragment) {
-      Transforms.insertFragment(newEditor, structuredFragment)
+    if (fragment) {
+      Transforms.insertFragment(newEditor, fragment)
       return
     }
+    if (insertSupportedCellHtml(newEditor, data, html)) { return }
 
     // 获取文本，并插入到 cell
     const text = data.getData('text/plain')
@@ -505,7 +512,7 @@ function withTable<T extends IDomEditor>(editor: T): T {
       return
     }
 
-    Editor.insertText(newEditor, text)
+    if (text) { Editor.insertText(newEditor, text) }
   }
 
   // 重写 table-cell 中的全选
@@ -580,6 +587,19 @@ function withTable<T extends IDomEditor>(editor: T): T {
           return
         }
 
+        const cell = Node.get(newEditor, cellPath)
+        const onlyChild = SlateElement.isElement(cell) && cell.children.length === 1
+          ? cell.children[0]
+          : null
+
+        // A cell containing only a void block has a collapsed Slate range.
+        // deleteFragment cannot remove that block, so clear the child directly
+        // and let the table normalizer insert the required empty paragraph.
+        if (onlyChild && SlateElement.isElement(onlyChild) && newEditor.isVoid(onlyChild)) {
+          Transforms.removeNodes(newEditor, { at: cellPath.concat(0) })
+          return
+        }
+
         const start = Editor.start(newEditor, cellPath)
         const end = Editor.end(newEditor, cellPath)
 
@@ -610,6 +630,11 @@ function withTable<T extends IDomEditor>(editor: T): T {
    * 光标选区行为新增
    */
   withSelection(newEditor)
+
+  /**
+   * 矩形表格选区的 Copy / Cut（参与 core 内部剪贴板校验，不拦截 DOM 事件）
+   */
+  withRectangularClipboard(newEditor)
 
   /**
    * 添加获取表格批量选择的方法

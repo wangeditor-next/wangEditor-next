@@ -1,5 +1,27 @@
 # @wangeditor-next/yjs-for-react
 
+## 6.7.3
+
+### Patch Changes
+
+- Updated dependencies [5c3b313]
+  - @wangeditor-next/yjs@6.7.3
+  - @wangeditor-next/editor@6.7.3
+
+## 6.7.2
+
+### Patch Changes
+
+- @wangeditor-next/editor@6.7.2
+- @wangeditor-next/yjs@6.7.2
+
+## 6.7.1
+
+### Patch Changes
+
+- @wangeditor-next/editor@6.7.1
+- @wangeditor-next/yjs@6.7.1
+
 ## 6.7.0
 
 ### Patch Changes

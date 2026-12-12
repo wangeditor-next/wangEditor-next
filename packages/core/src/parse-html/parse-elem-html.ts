@@ -15,11 +15,15 @@ import { replaceSpace160 } from './helper'
 import parseCommonElemHtml from './parse-common-elem-html'
 import parseTextElemHtml, { parseTextElemHtmlToStyle } from './parse-text-elem-html'
 
-function normalizeTextNodeContent(text: string, childNode: Node): string {
+function normalizeTextNodeContent(
+  text: string,
+  childNode: Node,
+  preserveWhitespace: boolean,
+): string {
   const parentElem = childNode.parentElement
 
   if (parentElem == null) { return text }
-  if (parentElem.closest('pre') == null) {
+  if (!preserveWhitespace && parentElem.closest('pre') == null) {
     text = text.replace(/[\r\n\t]+/g, '')
   }
 
@@ -50,12 +54,13 @@ function parseChildNode(
   $childElem: Dom7Array,
   parentStyle: Descendant,
   editor: IDomEditor,
+  preserveWhitespace: boolean,
 ): Descendant[] | null {
   const childNode = $childElem[0] as unknown as Node
 
   if (isDOMElement(childNode)) {
     // eslint-disable-next-line @typescript-eslint/no-use-before-define
-    const elem = parseElemHtml($childElem, editor)
+    const elem = parseElemHtml($childElem, editor, preserveWhitespace)
     const styleWithoutText: DescendantRecord = { ...(parentStyle as DescendantRecord) }
 
     // Element 节点不应该继承传入的 { text: '' } 默认值，该值会导致slate识别错误
@@ -69,8 +74,14 @@ function parseChildNode(
   if (isDOMComment(childNode)) { return null } // 过滤掉注释节点
 
   const text = isDOMText(childNode)
-    ? { text: normalizeTextNodeContent(childNode.textContent || '', childNode) }
-    : parseTextElemHtml($childElem, editor)
+    ? {
+      text: normalizeTextNodeContent(
+        childNode.textContent || '',
+        childNode,
+        preserveWhitespace,
+      ),
+    }
+    : parseTextElemHtml($childElem, editor, preserveWhitespace)
 
   return [mergeParentStyle(parentStyle, text)]
 }
@@ -81,7 +92,11 @@ function parseChildNode(
  * @param editor editor
  * @returns slate Descendant
  */
-function parseElemHtml($elem: Dom7Array, editor: IDomEditor): Descendant | Descendant[] {
+function parseElemHtml(
+  $elem: Dom7Array,
+  editor: IDomEditor,
+  preserveWhitespace = false,
+): Descendant | Descendant[] {
   // pre-parse
   PRE_PARSE_HTML_CONF_LIST.forEach(conf => {
     const { selector, preParseHtml } = conf
@@ -96,7 +111,7 @@ function parseElemHtml($elem: Dom7Array, editor: IDomEditor): Descendant | Desce
   // <span> 判断有没有 data-w-e-type 属性。有则是 elem ，没有则是 text
   if (tagName === 'span') {
     if ($elem.attr('data-w-e-type')) {
-      return parseCommonElemHtml($elem, editor)
+      return parseCommonElemHtml($elem, editor, preserveWhitespace)
     }
 
     const childNodes = Array.from($elem[0].childNodes)
@@ -106,14 +121,14 @@ function parseElemHtml($elem: Dom7Array, editor: IDomEditor): Descendant | Desce
       const parentStyle = parseTextElemHtmlToStyle($($elem[0]), editor)
 
       return childNodes.flatMap((child): Descendant[] => {
-        const parsed = parseChildNode($(child), parentStyle, editor)
+        const parsed = parseChildNode($(child), parentStyle, editor, preserveWhitespace)
 
         return parsed || []
       })
 
     }
 
-    return parseTextElemHtml($elem, editor)
+    return parseTextElemHtml($elem, editor, preserveWhitespace)
   }
 
   // <code> 特殊处理
@@ -122,10 +137,10 @@ function parseElemHtml($elem: Dom7Array, editor: IDomEditor): Descendant | Desce
 
     if (parentTagName === 'pre') {
       // <code> 在 <pre> 内，则是 elem
-      return parseCommonElemHtml($elem, editor)
+      return parseCommonElemHtml($elem, editor, preserveWhitespace)
     }
     // <code> 不在 <pre> 内，则是 text
-    return parseTextElemHtml($elem, editor)
+    return parseTextElemHtml($elem, editor, preserveWhitespace)
 
   }
 
@@ -138,16 +153,16 @@ function parseElemHtml($elem: Dom7Array, editor: IDomEditor): Descendant | Desce
       const parentStyle = parseTextElemHtmlToStyle($($elem[0]), editor)
 
       return childNodes.flatMap((child): Descendant[] => {
-        const parsed = parseChildNode($(child), parentStyle, editor)
+        const parsed = parseChildNode($(child), parentStyle, editor, preserveWhitespace)
 
         return parsed || []
       })
     }
     // text node
-    return parseTextElemHtml($elem, editor)
+    return parseTextElemHtml($elem, editor, preserveWhitespace)
   }
   // elem node
-  return parseCommonElemHtml($elem, editor)
+  return parseCommonElemHtml($elem, editor, preserveWhitespace)
 
 }
 
