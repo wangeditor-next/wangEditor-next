@@ -311,6 +311,9 @@ class HoverBar {
    * editor onChange 时触发（涉及 DOM 操作，加防抖）
    */
   changeHoverbarState = debounce(() => {
+    // A queued debounce must not rebuild a bar that was already destroyed.
+    if (this.destroyed) { return }
+
     // 获取选中的 node ，以及对应的 menu keys
     const { isShow } = this
     const { node = null, menuKeys = [] } = this.getSelectedNodeAndMenuKeys() || {}
