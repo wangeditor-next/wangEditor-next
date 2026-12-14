@@ -66,10 +66,14 @@ class HoverBar {
 
   private lngListen: () => void = () => {}
 
+  private destroyed = false
+
   constructor() {
     // 异步，否则获取不到 DOM 和 editor
     promiseResolveThen(() => {
-      const editor = this.getEditorInstance()
+      const editor = this.getActiveEditor()
+
+      if (editor == null) { return }
 
       // 将 elem 渲染为 DOM
       const $elem = this.$elem
@@ -307,6 +311,9 @@ class HoverBar {
    * editor onChange 时触发（涉及 DOM 操作，加防抖）
    */
   changeHoverbarState = debounce(() => {
+    // A queued debounce must not rebuild a bar that was already destroyed.
+    if (this.destroyed) { return }
+
     // 获取选中的 node ，以及对应的 menu keys
     const { isShow } = this
     const { node = null, menuKeys = [] } = this.getSelectedNodeAndMenuKeys() || {}
@@ -343,6 +350,15 @@ class HoverBar {
     // 最后，重新记录 prevSelectedNode ，重要
     this.prevSelectedNode = node
   }, 200)
+
+  private getActiveEditor(): IDomEditor | null {
+    if (this.destroyed) { return null }
+
+    const editor = HOVER_BAR_TO_EDITOR.get(this)
+
+    if (editor == null || editor.isDestroyed) { return null }
+    return editor
+  }
 
   private getEditorInstance(): IDomEditor {
     const editor = HOVER_BAR_TO_EDITOR.get(this)
@@ -384,8 +400,12 @@ class HoverBar {
    * 销毁 hoverbar
    */
   destroy() {
-    // fix https://github.com/wangeditor-next/wangeditor-next-v5/issues/410
+    // A later updateView() can queue another changeHoverbarState timer after
+    // the first destroy, so cancel before the idempotent early return.
     this.changeHoverbarState.cancel()
+    if (this.destroyed) { return }
+    this.destroyed = true
+    // fix https://github.com/wangeditor-next/wangeditor-next-v5/issues/410
     // 销毁 DOM
     this.$elem.remove()
 
