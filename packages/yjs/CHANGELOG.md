@@ -1,5 +1,12 @@
 # @wangeditor-next/yjs
 
+## 6.7.4
+
+### Patch Changes
+
+- Updated dependencies [fa9fe8f]
+  - @wangeditor-next/core@6.7.4
+
 ## 6.7.3
 
 ### Patch Changes

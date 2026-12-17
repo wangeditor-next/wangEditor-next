@@ -1,5 +1,12 @@
 # @wangeditor-next/yjs-for-react
 
+## 6.7.4
+
+### Patch Changes
+
+- @wangeditor-next/editor@6.7.4
+- @wangeditor-next/yjs@6.7.4
+
 ## 6.7.3
 
 ### Patch Changes

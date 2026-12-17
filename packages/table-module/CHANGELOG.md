@@ -1,5 +1,13 @@
 # Change Log
 
+## 6.7.4
+
+### Patch Changes
+
+- 1c123c7: Keep unmodified Up and Down arrow navigation in the same column of ordinary single-line table cells on Linux desktop Chromium.
+- Updated dependencies [fa9fe8f]
+  - @wangeditor-next/core@6.7.4
+
 ## 6.7.3
 
 ### Patch Changes
