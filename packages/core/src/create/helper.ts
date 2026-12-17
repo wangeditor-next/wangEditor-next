@@ -101,27 +101,40 @@ function keepsPreservedWhitespace(root: HTMLElement): boolean {
   return false
 }
 
-function isRepeatedCreate(
+/**
+ * Record that an editor child owns this DOM container.
+ * Returns a cleanup callback when reserved, or null when already reserved.
+ */
+function reserveCreate(
   editor: IDomEditor,
   attrKey: string,
   selector: string | DOMElement,
-): boolean {
+): (() => void) | null {
   // @ts-ignore
   const $elem = $(selector)
 
   if ($elem.attr(attrKey)) {
-    return true // 有属性，说明已经创建过
+    return null // 有属性，说明已经创建过
   }
 
   // 至此，说明未创建过，则记录
   $elem.attr(attrKey, 'true')
 
-  // 销毁时删除属性
-  editor.on(EditorEvents.DESTROYED, () => {
+  const onDestroyed = () => {
     $elem.removeAttr(attrKey)
-  })
+  }
 
-  return false
+  // 销毁时删除属性
+  editor.on(EditorEvents.DESTROYED, onDestroyed)
+
+  let cleaned = false
+
+  return () => {
+    if (cleaned) { return }
+    cleaned = true
+    $elem.removeAttr(attrKey)
+    editor.off(EditorEvents.DESTROYED, onDestroyed)
+  }
 }
 
 /**
@@ -131,17 +144,17 @@ export function isRepeatedCreateTextarea(
   editor: IDomEditor,
   selector: string | DOMElement,
 ): boolean {
-  return isRepeatedCreate(editor, 'data-w-e-textarea', selector)
+  return reserveCreate(editor, 'data-w-e-textarea', selector) === null
 }
 
 /**
- * 检查是否重复创建 toolbar
+ * Reserve the toolbar container marker and return its cleanup callback.
  */
-export function isRepeatedCreateToolbar(
+export function reserveCreateToolbar(
   editor: IDomEditor,
   selector: string | DOMElement,
-): boolean {
-  return isRepeatedCreate(editor, 'data-w-e-toolbar', selector)
+): (() => void) | null {
+  return reserveCreate(editor, 'data-w-e-toolbar', selector)
 }
 
 /**

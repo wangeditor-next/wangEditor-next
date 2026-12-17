@@ -17,7 +17,11 @@ import { IDomEditor } from '../../editor/interface'
 import { i18nListenLanguage } from '../../i18n'
 import $, { Dom7Array, DOMElement } from '../../utils/dom'
 import { promiseResolveThen } from '../../utils/util'
-import { BAR_ITEM_TO_EDITOR, TOOLBAR_TO_EDITOR } from '../../utils/weak-maps'
+import {
+  BAR_ITEM_TO_EDITOR,
+  EDITOR_TO_TOOLBAR,
+  TOOLBAR_TO_EDITOR,
+} from '../../utils/weak-maps'
 import GroupButton from '../bar-item/GroupButton'
 import { createBarItem, createBarItemGroup, IBarItem } from '../bar-item/index'
 import { gen$barItemDivider } from '../helpers/helpers'
@@ -44,8 +48,17 @@ class Toolbar {
 
   private destroyed = false
 
-  constructor(boxSelector: string | DOMElement, config: Partial<IToolbarConfig>) {
+  private readonly clearCreateGuard?: () => void
+
+  private listenersBound = false
+
+  constructor(
+    boxSelector: string | DOMElement,
+    config: Partial<IToolbarConfig>,
+    clearCreateGuard?: () => void,
+  ) {
     this.config = config
+    this.clearCreateGuard = clearCreateGuard
 
     // @ts-ignore 初始化 DOM
     const $box = $(boxSelector)
@@ -76,6 +89,7 @@ class Toolbar {
       editor.on(EditorEvents.CHANGE, this.changeToolbarState)
       editor.on(EditorEvents.FULLSCREEN, this.syncToolbarState)
       editor.on(EditorEvents.UNFULLSCREEN, this.syncToolbarState)
+      this.listenersBound = true
     })
   }
 
@@ -329,6 +343,26 @@ class Toolbar {
     this.destroyed = true
 
     this.changeToolbarState.cancel()
+
+    // 解除 editor 监听，并清理双向实例映射
+    const editor = TOOLBAR_TO_EDITOR.get(this)
+
+    if (editor != null) {
+      if (this.listenersBound) {
+        editor.off(EditorEvents.CHANGE, this.changeToolbarState)
+        editor.off(EditorEvents.FULLSCREEN, this.syncToolbarState)
+        editor.off(EditorEvents.UNFULLSCREEN, this.syncToolbarState)
+        this.listenersBound = false
+      }
+
+      if (EDITOR_TO_TOOLBAR.get(editor) === this) {
+        EDITOR_TO_TOOLBAR.delete(editor)
+      }
+    }
+    TOOLBAR_TO_EDITOR.delete(this)
+
+    // 清理容器防重复创建标记及其 destroyed 监听
+    this.clearCreateGuard?.()
 
     // 销毁 DOM
     this.$toolbar.remove()

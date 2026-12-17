@@ -42,6 +42,48 @@ function clearDestroyListeners(editor: IDomEditor) {
   EDITOR_TO_DESTROY_LISTENERS.set(editor, new Set())
 }
 
+// 记录普通监听对应的 destroyed 清理函数，便于 off() 同步解绑
+const EDITOR_TO_OFF_CLEANUPS: WeakMap<IDomEditor, Map<Function, Map<string, Function[]>>> = new WeakMap()
+
+function recordOffCleanup(editor: IDomEditor, type: string, listener: any, cleanup: Function) {
+  let listenerMap = EDITOR_TO_OFF_CLEANUPS.get(editor)
+
+  if (listenerMap == null) {
+    listenerMap = new Map()
+    EDITOR_TO_OFF_CLEANUPS.set(editor, listenerMap)
+  }
+
+  let typeMap = listenerMap.get(listener)
+
+  if (typeMap == null) {
+    typeMap = new Map()
+    listenerMap.set(listener, typeMap)
+  }
+
+  let cleanups = typeMap.get(type)
+
+  if (cleanups == null) {
+    cleanups = []
+    typeMap.set(type, cleanups)
+  }
+  cleanups.push(cleanup)
+}
+
+function takeOffCleanup(editor: IDomEditor, type: string, listener: any): Function | undefined {
+  const listenerMap = EDITOR_TO_OFF_CLEANUPS.get(editor)
+  const typeMap = listenerMap?.get(listener)
+  const cleanups = typeMap?.get(type)
+
+  if (typeMap == null || cleanups == null) { return undefined }
+
+  const cleanup = cleanups.pop()
+
+  if (cleanups.length === 0) { typeMap.delete(type) }
+  if (typeMap.size === 0 && listenerMap != null) { listenerMap.delete(listener) }
+
+  return cleanup
+}
+
 export const withEmitter = <T extends Editor>(editor: T) => {
   const e = editor as T & IDomEditor
 
@@ -61,6 +103,7 @@ export const withEmitter = <T extends Editor>(editor: T) => {
 
       emitter.on('destroyed', fn)
       recordDestroyListeners(e, fn) // 记录下来
+      recordOffCleanup(e, type, listener, fn)
     }
   }
   e.once = (type, listener) => {
@@ -72,6 +115,18 @@ export const withEmitter = <T extends Editor>(editor: T) => {
     const emitter = getEmitter(e)
 
     emitter.off(type, listener)
+
+    if (type === 'destroyed') {
+      getDestroyListeners(e).delete(listener)
+      return
+    }
+
+    const cleanup = takeOffCleanup(e, type, listener)
+
+    if (cleanup != null) {
+      emitter.off('destroyed', cleanup as ee.EventListener)
+      getDestroyListeners(e).delete(cleanup)
+    }
   }
   e.emit = (type, ...args: any[]) => {
     const emitter = getEmitter(e)
@@ -84,6 +139,7 @@ export const withEmitter = <T extends Editor>(editor: T) => {
 
       listeners.forEach(fn => emitter.off('destroyed', fn as ee.EventListener))
       clearDestroyListeners(e) // 清空 destroyed listeners
+      EDITOR_TO_OFF_CLEANUPS.delete(e)
     }
   }
 
