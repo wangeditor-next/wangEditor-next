@@ -1,5 +1,11 @@
 # Change Log
 
+## 6.7.4
+
+### Patch Changes
+
+- fa9fe8f: Guard the hoverbar and toolbar async initialization against a synchronous editor destroy, cancel pending toolbar debounce work, and let headless or repeatedly destroyed editors finish destroy cleanly without unhandled rejections.
+
 ## 6.7.3
 
 ### Patch Changes
