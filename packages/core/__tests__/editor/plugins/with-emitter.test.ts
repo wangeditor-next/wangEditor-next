@@ -66,4 +66,81 @@ describe('eventBus API', () => {
 
     expect(n).toBe(3)
   })
+
+  it('keeps destroy cleanup aligned after mixed on + once registrations are off', () => {
+    const editor1 = createEditor()
+    const fn1 = vi.fn()
+
+    editor1.on('key1', fn1)
+    editor1.once('key1', fn1)
+    editor1.off('key1', fn1)
+    editor1.destroy()
+    editor1.emit('key1')
+    expect(fn1).not.toHaveBeenCalled()
+
+    const editor2 = createEditor()
+    const fn2 = vi.fn()
+
+    editor2.once('key2', fn2)
+    editor2.on('key2', fn2)
+    editor2.off('key2', fn2)
+    editor2.destroy()
+    editor2.emit('key2')
+    expect(fn2).not.toHaveBeenCalled()
+  })
+
+  it('keeps duplicate destroyed registrations clean after a single off', () => {
+    const editor = createEditor()
+    const fn = vi.fn()
+
+    editor.on('destroyed', fn)
+    editor.on('destroyed', fn)
+    editor.off('destroyed', fn)
+    editor.destroy()
+    expect(fn).toHaveBeenCalledTimes(1)
+
+    editor.emit('destroyed')
+    expect(fn).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps duplicate ordinary registrations clean after off', () => {
+    const editor = createEditor()
+    const fn = vi.fn()
+
+    editor.on('key1', fn)
+    editor.on('key1', fn)
+    editor.off('key1', fn)
+    editor.destroy()
+    editor.emit('key1')
+    expect(fn).not.toHaveBeenCalled()
+  })
+
+
+  it('clears duplicate destroyed registrations after destroy', () => {
+    const editor = createEditor()
+    const fn = vi.fn()
+
+    editor.on('destroyed', fn)
+    editor.on('destroyed', fn)
+    editor.destroy()
+    expect(fn).toHaveBeenCalledTimes(2)
+
+    editor.emit('destroyed')
+    expect(fn).toHaveBeenCalledTimes(2)
+  })
+
+  it('cleans listeners removed by a destroyed listener during dispatch', () => {
+    const editor = createEditor()
+    const fn = vi.fn()
+
+    editor.on('destroyed', () => {
+      editor.off('key1', fn)
+    })
+    editor.on('key1', fn)
+    editor.destroy()
+    editor.emit('key1')
+    editor.emit('destroyed')
+    expect(fn).not.toHaveBeenCalled()
+  })
+
 })

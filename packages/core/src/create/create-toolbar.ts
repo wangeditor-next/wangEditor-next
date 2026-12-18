@@ -9,7 +9,7 @@ import { IDomEditor } from '../editor/interface'
 import Toolbar from '../menus/bar/Toolbar'
 import { DOMElement } from '../utils/dom'
 import { EDITOR_TO_TOOLBAR, TOOLBAR_TO_EDITOR } from '../utils/weak-maps'
-import { isRepeatedCreateToolbar } from './helper'
+import { reserveCreateToolbar } from './helper'
 
 interface ICreateOption {
   selector: string | DOMElement
@@ -23,7 +23,9 @@ export default function (editor: IDomEditor | null, option: ICreateOption): Tool
   const { selector, config = {} } = option
 
   // 避免重复创建
-  if (isRepeatedCreateToolbar(editor, selector)) {
+  const clearCreateGuard = reserveCreateToolbar(editor, selector)
+
+  if (clearCreateGuard == null) {
     // 对同一个 DOM 重复创建
     throw new Error(`Repeated create toolbar by selector '${selector}'`)
   }
@@ -32,7 +34,14 @@ export default function (editor: IDomEditor | null, option: ICreateOption): Tool
   const toolbarConfig = genToolbarConfig(config)
 
   // 创建 toolbar ，并记录和 editor 关系
-  const toolbar = new Toolbar(selector, toolbarConfig)
+  let toolbar: Toolbar
+
+  try {
+    toolbar = new Toolbar(selector, toolbarConfig, clearCreateGuard)
+  } catch (err) {
+    clearCreateGuard()
+    throw err
+  }
 
   TOOLBAR_TO_EDITOR.set(toolbar, editor)
   EDITOR_TO_TOOLBAR.set(editor, toolbar)

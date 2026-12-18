@@ -25,6 +25,7 @@ function createEditorStub() {
     },
     emit: vi.fn(),
     on: vi.fn(),
+    off: vi.fn(),
     blur: vi.fn(),
     deselect: vi.fn(),
     hidePanelOrModal: vi.fn(),
