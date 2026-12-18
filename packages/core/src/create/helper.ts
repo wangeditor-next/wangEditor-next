@@ -120,21 +120,24 @@ function reserveCreate(
   // 至此，说明未创建过，则记录
   $elem.attr(attrKey, 'true')
 
-  const onDestroyed = () => {
-    $elem.removeAttr(attrKey)
-  }
-
-  // 销毁时删除属性
-  editor.on(EditorEvents.DESTROYED, onDestroyed)
-
   let cleaned = false
+  let onDestroyed: () => void = () => {}
 
-  return () => {
+  const release = () => {
     if (cleaned) { return }
     cleaned = true
     $elem.removeAttr(attrKey)
     editor.off(EditorEvents.DESTROYED, onDestroyed)
   }
+
+  onDestroyed = () => {
+    release()
+  }
+
+  // 销毁时删除属性
+  editor.on(EditorEvents.DESTROYED, onDestroyed)
+
+  return release
 }
 
 /**

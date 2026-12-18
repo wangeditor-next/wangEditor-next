@@ -82,13 +82,24 @@ class Toolbar {
       // 首次初始化
       this.initToolbar()
 
+      // 用户回调可能在初始化期间销毁 toolbar，绑定监听前必须重新检查
+      if (this.getActiveEditor() == null) { return }
+
       // 监听语言变更
       this.lngListen = i18nListenLanguage(() => this.initToolbar())
 
+      const activeEditor = this.getActiveEditor()
+
+      if (activeEditor == null) {
+        this.lngListen?.()
+        this.lngListen = () => {}
+        return
+      }
+
       // 监听 editor onchange
-      editor.on(EditorEvents.CHANGE, this.changeToolbarState)
-      editor.on(EditorEvents.FULLSCREEN, this.syncToolbarState)
-      editor.on(EditorEvents.UNFULLSCREEN, this.syncToolbarState)
+      activeEditor.on(EditorEvents.CHANGE, this.changeToolbarState)
+      activeEditor.on(EditorEvents.FULLSCREEN, this.syncToolbarState)
+      activeEditor.on(EditorEvents.UNFULLSCREEN, this.syncToolbarState)
       this.listenersBound = true
     })
   }
@@ -115,6 +126,8 @@ class Toolbar {
     // 注册 items
     this.registerItems()
 
+    if (this.destroyed) { return }
+
     // 创建完，先模拟一次 onchange
     this.changeToolbarState()
   }
@@ -139,10 +152,14 @@ class Toolbar {
     let cumulativeOffset = 0
 
     insertKeysArr.forEach(menu => {
+      if (this.destroyed) { return }
+
       const adjustedIndex = menu.index + cumulativeOffset
 
       if (menu.replaceFn && toolbarKeysWithInsertedKeys[adjustedIndex]) {
         const callbackKeys: IToolbarMenuKey = menu.replaceFn(toolbarKeysWithInsertedKeys[adjustedIndex])
+
+        if (this.destroyed) { return }
 
         if (!callbackKeys) {
           throw new Error('This function needs to return the menu configuration: IToolbarMenuKey')
@@ -172,6 +189,8 @@ class Toolbar {
 
     // 开始注册菜单
     filteredKeys.forEach((key, index) => {
+      if (this.destroyed) { return }
+
       if (key === '|') {
         // 第一个就是 `|` ，忽略
         if (index === 0) { return }
@@ -222,6 +241,8 @@ class Toolbar {
 
   // 注册菜单组
   private registerGroup(menu: IMenuGroup) {
+    if (this.destroyed) { return }
+
     const $toolbar = this.$toolbar
     const group = createBarItemGroup(menu)
     const { menuKeys = [] } = menu
@@ -229,12 +250,14 @@ class Toolbar {
 
     // 注册子菜单
     menuKeys.forEach(key => {
-      if (excludeKeys.includes(key)) { return }
+      if (this.destroyed || excludeKeys.includes(key)) { return }
       this.registerSingleItem(
         key,
         group, // 将子菜单，添加到 group
       )
     })
+
+    if (this.destroyed) { return }
 
     // 添加到 DOM
     $toolbar.append(group.$elem)
@@ -246,6 +269,8 @@ class Toolbar {
     container: GroupButton | Toolbar,
     toolbarOverride: IToolbarSingleMenuOverride = {},
   ) {
+    if (this.destroyed) { return }
+
     const editor = this.getEditorInstance()
     const inGroup = container instanceof GroupButton // 要添加到 groupButton
 
@@ -265,7 +290,10 @@ class Toolbar {
       }
 
       // 创建 toolbarItem 并记录缓存
-      menu = factory()
+      const createdMenu = factory()
+
+      if (this.destroyed) { return }
+      menu = createdMenu
       menus[key] = menu
     } else {
       console.warn(`Duplicated toolbar menu key '${key}'\n重复注册了菜单栏 menu '${key}'`)

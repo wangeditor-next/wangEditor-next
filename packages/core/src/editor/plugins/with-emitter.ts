@@ -23,65 +23,91 @@ function getEmitter(editor: IDomEditor): Emitter {
   return emitter
 }
 
-// 记录下当前 editor 的 destroy listeners
-const EDITOR_TO_DESTROY_LISTENERS: WeakMap<IDomEditor, Set<Function>> = new WeakMap()
-
-function recordDestroyListeners(editor: IDomEditor, fn: Function) {
-  let listeners = EDITOR_TO_DESTROY_LISTENERS.get(editor)
-
-  if (listeners == null) {
-    listeners = new Set<Function>()
-    EDITOR_TO_DESTROY_LISTENERS.set(editor, listeners)
-  }
-  listeners.add(fn)
-}
-function getDestroyListeners(editor: IDomEditor): Set<Function> {
-  return EDITOR_TO_DESTROY_LISTENERS.get(editor) || new Set()
-}
-function clearDestroyListeners(editor: IDomEditor) {
-  EDITOR_TO_DESTROY_LISTENERS.set(editor, new Set())
+interface IListenerRecord {
+  /** 注册事件类型 */
+  type: string
+  /** 实际存入 event-emitter 的函数（once 为包装函数） */
+  raw: Function
+  /** once 包装函数标记 */
+  isOnce?: boolean
+  /** 普通 on 对应的 destroyed 清理记录来源 */
+  cleanupFor?: { type: string; listener: any }
 }
 
-// 记录普通监听对应的 destroyed 清理函数，便于 off() 同步解绑
-const EDITOR_TO_OFF_CLEANUPS: WeakMap<IDomEditor, Map<Function, Map<string, Function[]>>> = new WeakMap()
+const EDITOR_TO_LISTENER_RECORDS: WeakMap<IDomEditor, IListenerRecord[]> = new WeakMap()
 
-function recordOffCleanup(editor: IDomEditor, type: string, listener: any, cleanup: Function) {
-  let listenerMap = EDITOR_TO_OFF_CLEANUPS.get(editor)
+function getListenerRecords(editor: IDomEditor): IListenerRecord[] {
+  let records = EDITOR_TO_LISTENER_RECORDS.get(editor)
 
-  if (listenerMap == null) {
-    listenerMap = new Map()
-    EDITOR_TO_OFF_CLEANUPS.set(editor, listenerMap)
+  if (records == null) {
+    records = []
+    EDITOR_TO_LISTENER_RECORDS.set(editor, records)
   }
-
-  let typeMap = listenerMap.get(listener)
-
-  if (typeMap == null) {
-    typeMap = new Map()
-    listenerMap.set(listener, typeMap)
-  }
-
-  let cleanups = typeMap.get(type)
-
-  if (cleanups == null) {
-    cleanups = []
-    typeMap.set(type, cleanups)
-  }
-  cleanups.push(cleanup)
+  return records
 }
 
-function takeOffCleanup(editor: IDomEditor, type: string, listener: any): Function | undefined {
-  const listenerMap = EDITOR_TO_OFF_CLEANUPS.get(editor)
-  const typeMap = listenerMap?.get(listener)
-  const cleanups = typeMap?.get(type)
+function getStoredListeners(emitter: Emitter, type: string): Function[] {
+  const data = (emitter as any).__ee__
 
-  if (typeMap == null || cleanups == null) { return undefined }
+  if (data == null) { return [] }
 
-  const cleanup = cleanups.pop()
+  const listeners = data[type]
 
-  if (cleanups.length === 0) { typeMap.delete(type) }
-  if (typeMap.size === 0 && listenerMap != null) { listenerMap.delete(listener) }
+  if (listeners == null) { return [] }
+  if (Array.isArray(listeners)) { return listeners.slice() }
+  return [listeners]
+}
 
-  return cleanup
+function matchesOffTarget(raw: Function, target: any): boolean {
+  return raw === target || (raw as any).__eeOnceListener__ === target
+}
+
+function hasMatchingStoredListener(emitter: Emitter, type: string, target: any): boolean {
+  return getStoredListeners(emitter, type).some(raw => matchesOffTarget(raw, target))
+}
+
+function syncListenerRecords(editor: IDomEditor, emitter: Emitter, type: string) {
+  const records = EDITOR_TO_LISTENER_RECORDS.get(editor)
+
+  if (records == null) { return }
+
+  const liveListeners = getStoredListeners(emitter, type)
+  const liveCounts = new Map<Function, number>()
+
+  liveListeners.forEach(raw => {
+    liveCounts.set(raw, (liveCounts.get(raw) || 0) + 1)
+  })
+
+  const nextRecords: IListenerRecord[] = []
+
+  records.forEach(record => {
+    if (record.type !== type) {
+      nextRecords.push(record)
+      return
+    }
+
+    const count = liveCounts.get(record.raw) || 0
+
+    if (count > 0) {
+      liveCounts.set(record.raw, count - 1)
+      nextRecords.push(record)
+    }
+  })
+  EDITOR_TO_LISTENER_RECORDS.set(editor, nextRecords)
+
+  // 普通监听已从 emitter 移除后，若不再有可被同一 off 匹配的注册，清理其 destroyed 清理记录
+  const cleanupRecords = nextRecords.filter(record => (
+    record.cleanupFor != null
+    && record.cleanupFor.type === type
+    && !hasMatchingStoredListener(emitter, type, record.cleanupFor.listener)
+  ))
+
+  if (cleanupRecords.length === 0) { return }
+
+  cleanupRecords.forEach(record => {
+    emitter.off('destroyed', record.raw as ee.EventListener)
+  })
+  syncListenerRecords(editor, emitter, 'destroyed')
 }
 
 export const withEmitter = <T extends Editor>(editor: T) => {
@@ -94,39 +120,41 @@ export const withEmitter = <T extends Editor>(editor: T) => {
     // 绑定事件
     emitter.on(type, listener)
 
-    // destroyed 事件需要记录下来，以便最后统一 off 掉
-    if (type === 'destroyed') { recordDestroyListeners(e, listener) }
+    const records = getListenerRecords(e)
+
+    records.push({ type, raw: listener })
 
     // editor 销毁时，取消绑定 - 重要
     if (type !== 'destroyed') {
-      const fn = () => emitter.off(type, listener)
+      const cleanup = () => emitter.off(type, listener)
 
-      emitter.on('destroyed', fn)
-      recordDestroyListeners(e, fn) // 记录下来
-      recordOffCleanup(e, type, listener, fn)
+      emitter.on('destroyed', cleanup)
+      records.push({
+        type: 'destroyed',
+        raw: cleanup,
+        cleanupFor: { type, listener },
+      })
     }
   }
   e.once = (type, listener) => {
     const emitter = getEmitter(e)
 
-    emitter.once(type, listener)
+    // 与 event-emitter@0.3.5 保持一致：先移除自身，再执行原 listener
+    const onceWrapper = function (this: any, ...args: any[]) {
+      emitter.off(type, onceWrapper as ee.EventListener)
+      syncListenerRecords(e, emitter, type)
+      listener.apply(this, args)
+    }
+
+    ;(onceWrapper as any).__eeOnceListener__ = listener
+    emitter.on(type, onceWrapper as ee.EventListener)
+    getListenerRecords(e).push({ type, raw: onceWrapper, isOnce: true })
   }
   e.off = (type, listener) => {
     const emitter = getEmitter(e)
 
     emitter.off(type, listener)
-
-    if (type === 'destroyed') {
-      getDestroyListeners(e).delete(listener)
-      return
-    }
-
-    const cleanup = takeOffCleanup(e, type, listener)
-
-    if (cleanup != null) {
-      emitter.off('destroyed', cleanup as ee.EventListener)
-      getDestroyListeners(e).delete(cleanup)
-    }
+    syncListenerRecords(e, emitter, type)
   }
   e.emit = (type, ...args: any[]) => {
     const emitter = getEmitter(e)
@@ -135,11 +163,15 @@ export const withEmitter = <T extends Editor>(editor: T) => {
 
     // editor 销毁时，off 掉 destroyed listeners
     if (type === 'destroyed') {
-      const listeners = getDestroyListeners(e)
+      const records = EDITOR_TO_LISTENER_RECORDS.get(e) || []
+      const recordedDestroyed = records.filter(record => (
+        record.type === 'destroyed' && !record.isOnce
+      ))
 
-      listeners.forEach(fn => emitter.off('destroyed', fn as ee.EventListener))
-      clearDestroyListeners(e) // 清空 destroyed listeners
-      EDITOR_TO_OFF_CLEANUPS.delete(e)
+      recordedDestroyed.forEach(record => {
+        emitter.off('destroyed', record.raw as ee.EventListener)
+      })
+      EDITOR_TO_LISTENER_RECORDS.delete(e)
     }
   }
 

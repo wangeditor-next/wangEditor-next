@@ -277,4 +277,173 @@ describe('standalone toolbar destroy cleanup', () => {
     await flushPromises()
     expect(container.getAttribute('data-w-e-toolbar')).toBeNull()
   })
+
+  test('editor destroy releases marker once so delayed old toolbar destroy cannot clear replacement marker', async () => {
+    const editorA = createEditorWith('#editorA', '<p>alpha</p>')
+
+    await flushPromises()
+    await flushPromises()
+
+    const toolbar1 = createToolbarWith(editorA, '#toolbarA')
+    const toolbar2 = createToolbarWith(editorA, '#toolbarB')
+
+    await flushPromises()
+    await flushPromises()
+
+    const containerA = document.querySelector('#toolbarA') as HTMLElement
+    const containerB = document.querySelector('#toolbarB') as HTMLElement
+
+    expect(DomEditor.getToolbar(editorA)).toBe(toolbar2)
+    expect(containerA.getAttribute('data-w-e-toolbar')).toBe('true')
+    expect(containerB.getAttribute('data-w-e-toolbar')).toBe('true')
+
+    editorA.destroy()
+    await flushPromises()
+
+    expect((toolbar1 as any).destroyed).toBe(false)
+    expect((toolbar2 as any).destroyed).toBe(true)
+    expect(containerA.getAttribute('data-w-e-toolbar')).toBeNull()
+    expect(containerB.getAttribute('data-w-e-toolbar')).toBeNull()
+
+    const editorB = createEditorWith('#editorB', '<p>beta</p>')
+
+    await flushPromises()
+    await flushPromises()
+
+    const toolbar3 = createToolbarWith(editorB, containerA)
+
+    await flushPromises()
+    await flushPromises()
+
+    expect(containerA.getAttribute('data-w-e-toolbar')).toBe('true')
+    expect(DomEditor.getToolbar(editorB)).toBe(toolbar3)
+
+    toolbar1.destroy()
+
+    expect((toolbar1 as any).destroyed).toBe(true)
+    expect(containerA.getAttribute('data-w-e-toolbar')).toBe('true')
+    expect(DomEditor.getToolbar(editorB)).toBe(toolbar3)
+    expect(EDITOR_TO_TOOLBAR.get(editorB)).toBe(toolbar3)
+    expect(TOOLBAR_TO_EDITOR.get(toolbar3)).toBe(editorB)
+    expect(containerA.querySelectorAll('.w-e-toolbar')).toHaveLength(1)
+
+    const sync3 = vi.fn()
+
+    ;(toolbar3 as any).syncToolbarState = sync3
+    editorB.emit(EditorEvents.CHANGE, editorB)
+    await new Promise(resolve => { setTimeout(resolve, 260) })
+    expect(sync3).toHaveBeenCalledTimes(1)
+
+    editorB.destroy()
+    await flushPromises()
+    expect(DomEditor.getToolbar(editorB)).toBeNull()
+    expect(containerA.getAttribute('data-w-e-toolbar')).toBeNull()
+    expect(containerA.querySelector('.w-e-toolbar')).toBeNull()
+  })
+
+  test('aborts initialization cleanly when a menu factory destroys the toolbar', async () => {
+    const destroyKey = 'toolbarDestroyFactoryMenu'
+    const skippedKey = 'toolbarDestroySkippedMenu'
+    const secondFactory = vi.fn(() => ({
+      title: 'Skipped',
+      tag: 'button',
+      getValue: () => '',
+      isActive: () => false,
+      isDisabled: () => false,
+      exec: vi.fn(),
+    }))
+    const failures: unknown[] = []
+    const onRejection = (reason: unknown) => { failures.push(reason) }
+    const onException = (error: unknown) => { failures.push(error) }
+
+    process.on('unhandledRejection', onRejection)
+    process.on('uncaughtException', onException)
+    MENU_ITEM_FACTORIES[destroyKey] = () => ({
+      title: 'Destroying',
+      tag: 'button',
+      getValue: () => '',
+      isActive: () => false,
+      isDisabled: () => false,
+      exec: vi.fn(),
+    }) as any
+    MENU_ITEM_FACTORIES[skippedKey] = secondFactory as any
+
+    try {
+      const { default: i18next } = await import('../../src/i18n/index')
+      const languageListeners = () => (
+        (i18next as any).observers?.languageChanged?.size || 0
+      )
+      const languageListenersBefore = languageListeners()
+      const editor = createEditorWith('#editorA', '<p>factory</p>')
+
+      await flushPromises()
+      await flushPromises()
+
+      const onCalls: { type: string; fn: Function }[] = []
+      const offCalls: { type: string; fn: Function }[] = []
+      const originalOn = editor.on.bind(editor)
+      const originalOff = editor.off.bind(editor)
+
+      editor.on = (type: string, listener: any) => {
+        onCalls.push({ type, fn: listener })
+        return originalOn(type, listener)
+      }
+      editor.off = (type: string, listener: any) => {
+        offCalls.push({ type, fn: listener })
+        return originalOff(type, listener)
+      }
+
+      let toolbarRef: any = null
+
+      MENU_ITEM_FACTORIES[destroyKey] = () => {
+        toolbarRef?.destroy()
+        return {
+          title: 'Destroying',
+          tag: 'button',
+          getValue: () => '',
+          isActive: () => false,
+          isDisabled: () => false,
+          exec: vi.fn(),
+        } as any
+      }
+
+      toolbarRef = createToolbar(editor, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [destroyKey, skippedKey] },
+      })
+      const container = document.querySelector('#toolbarA') as HTMLElement
+
+      expect(onCalls).toHaveLength(1)
+      expect(onCalls[0].type).toBe('destroyed')
+
+      await flushPromises()
+      await flushPromises()
+      await new Promise(resolve => { setTimeout(resolve, 0) })
+
+      expect(failures).toEqual([])
+      expect((toolbarRef as any).destroyed).toBe(true)
+      expect(secondFactory).not.toHaveBeenCalled()
+      expect(onCalls).toHaveLength(1)
+      expect(offCalls).toHaveLength(1)
+      expect(offCalls[0].type).toBe('destroyed')
+      expect(offCalls[0].fn).toBe(onCalls[0].fn)
+      expect(languageListeners()).toBe(languageListenersBefore)
+      expect(container.getAttribute('data-w-e-toolbar')).toBeNull()
+      expect(container.querySelector('.w-e-toolbar')).toBeNull()
+      expect(DomEditor.getToolbar(editor)).toBeNull()
+      expect(EDITOR_TO_TOOLBAR.get(editor)).toBeUndefined()
+      expect(TOOLBAR_TO_EDITOR.get(toolbarRef)).toBeUndefined()
+      expect(() => toolbarRef.destroy()).not.toThrow()
+      expect(failures).toEqual([])
+
+      editor.destroy()
+      await flushPromises()
+    } finally {
+      delete MENU_ITEM_FACTORIES[destroyKey]
+      delete MENU_ITEM_FACTORIES[skippedKey]
+      process.off('unhandledRejection', onRejection)
+      process.off('uncaughtException', onException)
+    }
+  })
+
 })
