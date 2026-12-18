@@ -1,4 +1,4 @@
-import { DomEditor, IDomEditor, isHTMLElememt } from '@wangeditor-next/core'
+import { DomEditor, EditorEvents, IDomEditor, isHTMLElememt } from '@wangeditor-next/core'
 import throttle from 'lodash.throttle'
 import {
   Editor,
@@ -48,7 +48,10 @@ export function getColumnWidthRatios(columnWidths: number[]) {
 const resizeObserverMap = new Map<Element, {
   observer: ResizeObserver
   tablePathRef: PathRef
+  editor: IDomEditor
 }>()
+
+const resizeCleanupEditors = new WeakSet<IDomEditor>()
 
 function getTableRowHeights(table: Element): number[] {
   const tableRows = Array.from(table.querySelectorAll('tr'))
@@ -81,11 +84,42 @@ export function unObserveTableResize(elm?: Node) {
   }
 }
 
+/**
+ * Release only the observers owned by the destroyed editor instance.
+ */
+export function unObserveTableResizeByEditor(editor: IDomEditor) {
+  const containers: Element[] = []
+
+  resizeObserverMap.forEach((entry, container) => {
+    if (entry.editor === editor) {
+      containers.push(container)
+    }
+  })
+  containers.forEach(container => {
+    disconnectTableResizeObserver(container)
+  })
+}
+
+/**
+ * Register the per-editor observer cleanup once, tolerating partial editor stubs.
+ */
+export function bindTableResizeCleanup(editor: IDomEditor) {
+  if (typeof editor.on !== 'function' || resizeCleanupEditors.has(editor)) {
+    return
+  }
+  resizeCleanupEditors.add(editor)
+  editor.on(EditorEvents.DESTROYED, () => {
+    unObserveTableResizeByEditor(editor)
+  })
+}
+
 export function observerTableResize(
   editor: IDomEditor,
   elm: Node | undefined,
   elemNode: SlateElement,
 ) {
+  if (editor.isDestroyed) { return }
+
   if (isHTMLElememt(elm)) {
     const table = elm.querySelector('table')
 
@@ -100,7 +134,19 @@ export function observerTableResize(
         return
       }
 
-      const observer = new ResizeObserver(([{ contentRect }]) => {
+      if (editor.isDestroyed) {
+        tablePathRef.unref()
+        return
+      }
+
+      const observer = new ResizeObserver(entries => {
+        if (editor.isDestroyed) { return }
+
+        const [entry] = entries
+
+        if (entry == null) { return }
+
+        const { contentRect } = entry
         const tablePath = tablePathRef.current
 
         if (tablePath === null) { return }
@@ -137,7 +183,7 @@ export function observerTableResize(
       })
 
       observer.observe(table)
-      resizeObserverMap.set(elm, { observer, tablePathRef })
+      resizeObserverMap.set(elm, { observer, tablePathRef, editor })
     }
   }
 }

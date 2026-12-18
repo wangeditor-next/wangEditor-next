@@ -16,6 +16,7 @@ import {
   Transforms,
 } from 'slate'
 
+import { bindTableResizeCleanup } from './column-resize'
 import { isSupportedTableCellBlock, normalizeTableContent } from './helpers'
 import { insertInlineCellHtml } from './inline-paste'
 import { withRectangularClipboard } from './rectangular-clipboard'
@@ -295,6 +296,7 @@ function withTable<T extends IDomEditor>(editor: T): T {
   const newEditor = editor
 
   bindTableVerticalNavigation(newEditor)
+  bindTableResizeCleanup(newEditor)
 
   newEditor.transformInitialContent = content => {
     const transformed = transformInitialContent ? transformInitialContent(content) : content
