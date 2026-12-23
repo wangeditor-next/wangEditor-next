@@ -6,7 +6,7 @@ import flushPromises from '../../../../tests/utils/flush-promises'
 import { EditorEvents } from '../../src/config/interface'
 import createEditor from '../../src/create/create-editor'
 import createToolbar from '../../src/create/create-toolbar'
-import { reserveCreateToolbar } from '../../src/create/helper'
+import { isRepeatedCreateTextarea, reserveCreateToolbar } from '../../src/create/helper'
 import { DomEditor } from '../../src/editor/dom-editor'
 import { MENU_ITEM_FACTORIES } from '../../src/menus/register'
 import { EDITOR_TO_TOOLBAR, TOOLBAR_TO_EDITOR } from '../../src/utils/weak-maps'
@@ -566,6 +566,341 @@ describe('standalone toolbar destroy cleanup', () => {
       await flushPromises()
     } finally {
       delete MENU_ITEM_FACTORIES[getterKey]
+    }
+  })
+
+  test('keeps reservations for different attributes on one container independent', () => {
+    const editor = createEditorWith('#editorA', '<p>attributes</p>')
+    const container = document.querySelector('#toolbarA') as HTMLElement
+
+    expect(isRepeatedCreateTextarea(editor, container)).toBe(false)
+    expect(reserveCreateToolbar(editor, container)).not.toBeNull()
+    expect(container.getAttribute('data-w-e-textarea')).toBe('true')
+    expect(container.getAttribute('data-w-e-toolbar')).toBe('true')
+
+    editor.destroy()
+
+    expect(container.getAttribute('data-w-e-textarea')).toBeNull()
+    expect(container.getAttribute('data-w-e-toolbar')).toBeNull()
+  })
+
+  test('rebuilds a reused menu item after its initialization was canceled', async () => {
+    const stableKey = 'toolbarDestroyStableMenu'
+    const destroyingKey = 'toolbarDestroySecondMenu'
+    const stableMenu = {
+      title: 'Stable',
+      tag: 'button',
+      getValue: () => '',
+      isActive: () => false,
+      isDisabled: () => false,
+      exec: vi.fn(),
+    }
+    let toolbarRef: any = null
+
+    MENU_ITEM_FACTORIES[stableKey] = () => stableMenu as any
+    MENU_ITEM_FACTORIES[destroyingKey] = () => {
+      toolbarRef?.destroy()
+      return {
+        title: 'Destroying',
+        tag: 'button',
+        getValue: () => '',
+        isActive: () => false,
+        isDisabled: () => false,
+        exec: vi.fn(),
+      } as any
+    }
+
+    try {
+      const editor = createEditorWith('#editorA', '<p>reused</p>')
+
+      await flushPromises()
+      await flushPromises()
+      editor.select({ path: [0, 0], offset: 0 })
+
+      toolbarRef = createToolbar(editor, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [stableKey, destroyingKey] },
+      })
+
+      await flushPromises()
+      await flushPromises()
+      expect((toolbarRef as any).destroyed).toBe(true)
+
+      const rebuilt = createToolbar(editor, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [stableKey] },
+      })
+
+      await flushPromises()
+      await flushPromises()
+
+      const button = document.querySelector(
+        `#toolbarA [data-menu-key="${stableKey}"]`
+      ) as HTMLButtonElement
+
+      expect((rebuilt as any).destroyed).toBe(false)
+      expect(button).not.toBeNull()
+      button.click()
+      expect(stableMenu.exec).toHaveBeenCalledTimes(1)
+
+      rebuilt.destroy()
+      editor.destroy()
+      await flushPromises()
+    } finally {
+      delete MENU_ITEM_FACTORIES[stableKey]
+      delete MENU_ITEM_FACTORIES[destroyingKey]
+    }
+  })
+
+  test('keeps a shared bar item mapped to the toolbar that currently owns it', async () => {
+    const sharedKey = 'toolbarDestroySharedMenu'
+    const sharedMenu = {
+      title: 'Shared',
+      tag: 'button',
+      getValue: () => '',
+      isActive: () => false,
+      isDisabled: () => false,
+      exec: vi.fn(),
+    }
+
+    MENU_ITEM_FACTORIES[sharedKey] = () => sharedMenu as any
+
+    try {
+      const editorA = createEditorWith('#editorA', '<p>alpha</p>')
+      const editorB = createEditorWith('#editorB', '<p>beta</p>')
+
+      await flushPromises()
+      await flushPromises()
+      editorA.select({ path: [0, 0], offset: 0 })
+      editorB.select({ path: [0, 0], offset: 0 })
+
+      const toolbarA = createToolbar(editorA, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [sharedKey] },
+      })
+      const toolbarB = createToolbar(editorB, {
+        selector: '#toolbarB',
+        config: { toolbarKeys: [sharedKey] },
+      })
+
+      await flushPromises()
+      await flushPromises()
+
+      toolbarA.destroy()
+
+      const button = document.querySelector(
+        `#toolbarB [data-menu-key="${sharedKey}"]`
+      ) as HTMLButtonElement
+
+      expect(button).not.toBeNull()
+      button.click()
+      expect(sharedMenu.exec).toHaveBeenCalledWith(editorB, '')
+
+      toolbarB.destroy()
+      editorA.destroy()
+      editorB.destroy()
+      await flushPromises()
+    } finally {
+      delete MENU_ITEM_FACTORIES[sharedKey]
+    }
+  })
+
+  test('stops button work when menu.exec destroys the toolbar', async () => {
+    const execKey = 'toolbarDestroyExecMenu'
+    let toolbarRef: any = null
+    const exec = vi.fn(() => toolbarRef?.destroy())
+
+    MENU_ITEM_FACTORIES[execKey] = () => ({
+      title: 'Exec',
+      tag: 'button',
+      getValue: () => '',
+      isActive: () => false,
+      isDisabled: () => false,
+      exec,
+    }) as any
+
+    try {
+      const editor = createEditorWith('#editorA', '<p>exec</p>')
+
+      await flushPromises()
+      await flushPromises()
+      editor.select({ path: [0, 0], offset: 0 })
+
+      toolbarRef = createToolbar(editor, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [execKey] },
+      })
+
+      await flushPromises()
+      await flushPromises()
+
+      const button = document.querySelector(
+        `#toolbarA [data-menu-key="${execKey}"]`
+      ) as HTMLButtonElement
+
+      button.click()
+      await flushPromises()
+
+      expect(exec).toHaveBeenCalledTimes(1)
+      expect((toolbarRef as any).destroyed).toBe(true)
+
+      editor.destroy()
+      await flushPromises()
+    } finally {
+      delete MENU_ITEM_FACTORIES[execKey]
+    }
+  })
+
+  test('stops state sync after a menu callback destroys the toolbar', async () => {
+    const firstKey = 'toolbarDestroySyncFirstMenu'
+    const secondKey = 'toolbarDestroySyncSecondMenu'
+    const secondIsActive = vi.fn(() => false)
+    let toolbarRef: any = null
+    let destroyOnActive = false
+
+    MENU_ITEM_FACTORIES[firstKey] = () => ({
+      title: 'First',
+      tag: 'button',
+      getValue: () => '',
+      isActive: () => {
+        if (destroyOnActive) { toolbarRef?.destroy() }
+        return false
+      },
+      isDisabled: () => false,
+      exec: vi.fn(),
+    }) as any
+    MENU_ITEM_FACTORIES[secondKey] = () => ({
+      title: 'Second',
+      tag: 'button',
+      getValue: () => '',
+      isActive: secondIsActive,
+      isDisabled: () => false,
+      exec: vi.fn(),
+    }) as any
+
+    try {
+      const editor = createEditorWith('#editorA', '<p>sync</p>')
+
+      await flushPromises()
+      await flushPromises()
+
+      toolbarRef = createToolbar(editor, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [firstKey, secondKey] },
+      })
+
+      await flushPromises()
+      await flushPromises()
+      secondIsActive.mockClear()
+
+      destroyOnActive = true
+      ;(toolbarRef as any).syncToolbarState()
+
+      expect((toolbarRef as any).destroyed).toBe(true)
+      expect(secondIsActive).not.toHaveBeenCalled()
+
+      editor.destroy()
+      await flushPromises()
+    } finally {
+      delete MENU_ITEM_FACTORIES[firstKey]
+      delete MENU_ITEM_FACTORIES[secondKey]
+    }
+  })
+
+  test('stops initialization when menu.isActive destroys the toolbar', async () => {
+    const activeKey = 'toolbarDestroyActiveMenu'
+    let toolbarRef: any = null
+
+    MENU_ITEM_FACTORIES[activeKey] = () => ({
+      title: 'Active',
+      tag: 'button',
+      getValue: () => '',
+      isActive: () => {
+        toolbarRef?.destroy()
+        return false
+      },
+      isDisabled: () => false,
+      exec: vi.fn(),
+    }) as any
+
+    try {
+      const editor = createEditorWith('#editorA', '<p>active</p>')
+
+      await flushPromises()
+      await flushPromises()
+
+      toolbarRef = createToolbar(editor, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [activeKey] },
+      })
+
+      await flushPromises()
+      await flushPromises()
+
+      expect((toolbarRef as any).destroyed).toBe(true)
+      expect(document.querySelectorAll('#toolbarA .w-e-toolbar')).toHaveLength(0)
+
+      editor.destroy()
+      await flushPromises()
+    } finally {
+      delete MENU_ITEM_FACTORIES[activeKey]
+    }
+  })
+
+  test('rebuilds a reused select item after getOptions cancels initialization', async () => {
+    const selectKey = 'toolbarDestroySelectMenu'
+    let toolbarRef: any = null
+    let destroyOnOptions = true
+    const selectMenu = {
+      title: 'Select',
+      tag: 'select',
+      getValue: () => '',
+      getOptions: () => {
+        if (destroyOnOptions) { toolbarRef?.destroy() }
+        return []
+      },
+      isActive: () => false,
+      isDisabled: () => false,
+      exec: vi.fn(),
+    }
+
+    MENU_ITEM_FACTORIES[selectKey] = () => selectMenu as any
+
+    try {
+      const editor = createEditorWith('#editorA', '<p>select</p>')
+
+      await flushPromises()
+      await flushPromises()
+      editor.select({ path: [0, 0], offset: 0 })
+
+      toolbarRef = createToolbar(editor, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [selectKey] },
+      })
+
+      await flushPromises()
+      await flushPromises()
+      expect((toolbarRef as any).destroyed).toBe(true)
+
+      destroyOnOptions = false
+      const rebuilt = createToolbar(editor, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [selectKey] },
+      })
+
+      await flushPromises()
+      await flushPromises()
+
+      expect((rebuilt as any).destroyed).toBe(false)
+      expect(
+        document.querySelector(`#toolbarA [data-menu-key="${selectKey}"]`)
+      ).not.toBeNull()
+
+      rebuilt.destroy()
+      editor.destroy()
+      await flushPromises()
+    } finally {
+      delete MENU_ITEM_FACTORIES[selectKey]
     }
   })
 

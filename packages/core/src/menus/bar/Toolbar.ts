@@ -19,6 +19,7 @@ import $, { Dom7Array, DOMElement } from '../../utils/dom'
 import { promiseResolveThen } from '../../utils/util'
 import {
   BAR_ITEM_TO_EDITOR,
+  BAR_ITEM_TO_TOOLBAR,
   EDITOR_TO_TOOLBAR,
   TOOLBAR_TO_EDITOR,
 } from '../../utils/weak-maps'
@@ -342,6 +343,7 @@ class Toolbar {
 
     // 保存 toolbarItem 和 editor 的关系
     BAR_ITEM_TO_EDITOR.set(toolbarItem, editor)
+    BAR_ITEM_TO_TOOLBAR.set(toolbarItem, this)
 
     // 添加 DOM
     if (inGroup) {
@@ -374,9 +376,11 @@ class Toolbar {
   }
 
   private syncToolbarState = () => {
-    this.toolbarItems.forEach(toolbarItem => {
+    for (const toolbarItem of this.toolbarItems) {
+      if (this.destroyed) { break }
+
       toolbarItem.changeMenuState()
-    })
+    }
   }
 
   /**
@@ -427,6 +431,9 @@ class Toolbar {
     // 清空属性
     this.menus = {}
     this.toolbarItems.forEach(toolbarItem => {
+      if (BAR_ITEM_TO_TOOLBAR.get(toolbarItem) !== this) { return }
+
+      BAR_ITEM_TO_TOOLBAR.delete(toolbarItem)
       BAR_ITEM_TO_EDITOR.delete(toolbarItem)
     })
     this.toolbarItems = []

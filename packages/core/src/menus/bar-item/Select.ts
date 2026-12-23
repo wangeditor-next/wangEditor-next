@@ -9,7 +9,7 @@ import { BAR_ITEM_TO_EDITOR } from '../../utils/weak-maps'
 import { gen$downArrow } from '../helpers/helpers'
 import { IOption, ISelectMenu } from '../interface'
 import SelectList from '../panel-and-modal/SelectList'
-import { getEditorInstance, IBarItem } from './index'
+import { deleteBarItem, getEditorInstance, IBarItem } from './index'
 import { addTooltip } from './tooltip'
 
 // 根据 option value 获取 text
@@ -65,10 +65,17 @@ class BarItemSelect implements IBarItem {
 
   private init() {
     // toolbar 可能在 menu getter 中已销毁，当前 item 不会再绑定 editor
-    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+    if (!BAR_ITEM_TO_EDITOR.has(this)) {
+      deleteBarItem(this.menu)
+      return
+    }
 
     // 设置 select 属性
     this.setSelectedValue()
+    if (!BAR_ITEM_TO_EDITOR.has(this)) {
+      deleteBarItem(this.menu)
+      return
+    }
 
     // select button click
     this.$button.on('click', (e: Event) => {
@@ -76,6 +83,8 @@ class BarItemSelect implements IBarItem {
       const editor = getEditorInstance(this)
 
       editor.hidePanelOrModal() // 隐藏当前的各种 panel
+      if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
       this.trigger()
     })
   }
@@ -87,13 +96,20 @@ class BarItemSelect implements IBarItem {
     if (this.disabled) { return }
 
     const menu = this.menu
+    const getOptions = menu.getOptions
 
     // 显示下拉列表
     if (this.selectList == null) {
       // 初次创建，渲染 list 并显示
-      this.selectList = new SelectList(editor, menu.selectPanelWidth)
+      const selectPanelWidth = menu.selectPanelWidth
+
+      if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
+      this.selectList = new SelectList(editor, selectPanelWidth)
       const selectList = this.selectList
-      const options = menu.getOptions(editor)
+      const options = getOptions.call(menu, editor)
+
+      if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
 
       selectList.renderList(options)
       selectList.appendTo(this.$elem)
@@ -120,7 +136,9 @@ class BarItemSelect implements IBarItem {
         selectList.hide()
       } else {
         // 当前未处于显示状态，则重新渲染 list ，并显示
-        const options = menu.getOptions(editor) // 每次都要重新获取 options ，因为选中项可能会变化
+        const options = getOptions.call(menu, editor) // 每次都要重新获取 options ，因为选中项可能会变化
+
+        if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
 
         selectList.renderList(options)
         selectList.show()
@@ -140,9 +158,22 @@ class BarItemSelect implements IBarItem {
   private setSelectedValue() {
     const editor = getEditorInstance(this)
     const menu = this.menu
-    const value = menu.getValue(editor)
+    const getValue = menu.getValue
 
-    const options = menu.getOptions(editor)
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
+    const value = getValue.call(menu, editor)
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
+    const getOptions = menu.getOptions
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
+    const options = getOptions.call(menu, editor)
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
     const optText = getOptionText(options, value.toString())
 
     const $button = this.$button
@@ -156,7 +187,14 @@ class BarItemSelect implements IBarItem {
   private setDisabled() {
     const editor = getEditorInstance(this)
     const menu = this.menu
-    let disabled = menu.isDisabled(editor)
+    const isDisabled = menu.isDisabled
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
+    let disabled = isDisabled.call(menu, editor)
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
     const $button = this.$button
 
     if (editor.selection == null || editor.isDisabled()) {
@@ -178,7 +216,11 @@ class BarItemSelect implements IBarItem {
   }
 
   changeMenuState() {
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
     this.setSelectedValue()
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
     this.setDisabled()
   }
 }

@@ -8,7 +8,7 @@ import { promiseResolveThen } from '../../utils/util'
 import { BAR_ITEM_TO_EDITOR } from '../../utils/weak-maps'
 import { clearSvgStyle } from '../helpers/helpers'
 import { IButtonMenu, IDropPanelMenu, IModalMenu } from '../interface'
-import { getEditorInstance, IBarItem } from './index'
+import { deleteBarItem, getEditorInstance, IBarItem } from './index'
 import { addTooltip } from './tooltip'
 
 abstract class BaseButton implements IBarItem {
@@ -59,11 +59,23 @@ abstract class BaseButton implements IBarItem {
 
   private init() {
     // toolbar 可能在 menu getter 中已销毁，当前 item 不会再绑定 editor
-    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+    if (!BAR_ITEM_TO_EDITOR.has(this)) {
+      deleteBarItem(this.menu)
+      return
+    }
 
     // 设置 button 属性
     this.setActive()
+    if (!BAR_ITEM_TO_EDITOR.has(this)) {
+      deleteBarItem(this.menu)
+      return
+    }
+
     this.setDisabled()
+    if (!BAR_ITEM_TO_EDITOR.has(this)) {
+      deleteBarItem(this.menu)
+      return
+    }
 
     // button click
     this.$button.on('click', e => {
@@ -72,9 +84,11 @@ abstract class BaseButton implements IBarItem {
 
       editor.hidePanelOrModal() // 隐藏当前的各种 panel
 
-      if (this.disabled) { return }
+      if (this.disabled || !BAR_ITEM_TO_EDITOR.has(this)) { return }
 
       this.exec() // 执行 menu.exec
+      if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
       this.onButtonClick() // 执行其他的逻辑
     })
   }
@@ -85,9 +99,21 @@ abstract class BaseButton implements IBarItem {
   private exec() {
     const editor = getEditorInstance(this)
     const menu = this.menu
-    const value = menu.getValue(editor)
+    const getValue = menu.getValue
 
-    menu.exec(editor, value)
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
+    const value = getValue.call(menu, editor)
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
+    const exec = menu.exec
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
+    exec.call(menu, editor, value)
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
     this.changeMenuState()
   }
 
@@ -97,7 +123,13 @@ abstract class BaseButton implements IBarItem {
   private setActive() {
     const editor = getEditorInstance(this)
     const { $button } = this
-    const active = this.menu.isActive(editor)
+    const isActive = this.menu.isActive
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
+    const active = isActive.call(this.menu, editor)
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
 
     const className = 'active'
 
@@ -113,7 +145,13 @@ abstract class BaseButton implements IBarItem {
   private setDisabled() {
     const editor = getEditorInstance(this)
     const { $button } = this
-    let disabled = this.menu.isDisabled(editor)
+    const isDisabled = this.menu.isDisabled
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
+    let disabled = isDisabled.call(this.menu, editor)
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
 
     if (editor.selection == null || editor.isDisabled()) {
       // 未选中，或者 readOnly ，强行设置为 disabled
@@ -121,7 +159,10 @@ abstract class BaseButton implements IBarItem {
     }
 
     // 永远 enable
-    if (this.menu.alwaysEnable) { disabled = false }
+    const alwaysEnable = this.menu.alwaysEnable
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+    if (alwaysEnable) { disabled = false }
 
     const className = 'disabled'
 
@@ -139,9 +180,14 @@ abstract class BaseButton implements IBarItem {
   private setIcon() {
     const editor = getEditorInstance(this)
     const { $button } = this
+    const getIcon = this.menu.getIcon
 
-    if (!this.menu.getIcon) { return }
-    const iconSvg = this.menu.getIcon(editor)
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+    if (!getIcon) { return }
+
+    const iconSvg = getIcon.call(this.menu, editor)
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
 
     if (iconSvg) {
       $button.find('svg').remove()
@@ -155,10 +201,18 @@ abstract class BaseButton implements IBarItem {
   private setTooltip() {
     const editor = getEditorInstance(this)
     const { $button } = this
+    const getTitle = this.menu.getTitle
 
-    if (!this.menu.getTitle) { return }
-    const title = this.menu.getTitle(editor)
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+    if (!getTitle) { return }
+
+    const title = getTitle.call(this.menu, editor)
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
     const iconSvg = this.menu.iconSvg
+
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
 
     if (title && iconSvg) {
       addTooltip($button, iconSvg, title)
@@ -166,9 +220,17 @@ abstract class BaseButton implements IBarItem {
   }
 
   changeMenuState() {
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
     this.setActive()
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
     this.setDisabled()
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
     this.setIcon()
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
     this.setTooltip()
   }
 }

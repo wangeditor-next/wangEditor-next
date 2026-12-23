@@ -16,9 +16,27 @@ const KEEP_NEWLINE_WHITE_SPACE = ['pre', 'pre-wrap', 'pre-line', 'break-spaces']
 // Subset that also keeps horizontal whitespace runs.
 const KEEP_SPACE_WHITE_SPACE = ['pre', 'pre-wrap', 'break-spaces']
 
-// A selector can match several containers. Track which reservation owns each
-// marker so a stale cleanup cannot remove a successor's marker.
-const ELEMENT_TO_CREATE_RESERVATION = new WeakMap<DOMElement, object>()
+// A selector can match several containers, and one container can reserve
+// different marker attributes. Track ownership by both element and attribute
+// so a stale cleanup cannot remove another reservation's marker.
+const ELEMENT_TO_CREATE_RESERVATIONS = new WeakMap<DOMElement, Map<string, object>>()
+
+function setCreateReservation(elem: DOMElement, attrKey: string, reservation: object) {
+  const reservations = ELEMENT_TO_CREATE_RESERVATIONS.get(elem) || new Map<string, object>()
+
+  reservations.set(attrKey, reservation)
+  ELEMENT_TO_CREATE_RESERVATIONS.set(elem, reservations)
+}
+
+function deleteCreateReservation(elem: DOMElement, attrKey: string, reservation: object) {
+  const reservations = ELEMENT_TO_CREATE_RESERVATIONS.get(elem)
+
+  if (reservations?.get(attrKey) !== reservation) { return false }
+
+  reservations.delete(attrKey)
+  if (reservations.size === 0) { ELEMENT_TO_CREATE_RESERVATIONS.delete(elem) }
+  return true
+}
 
 /**
  * Normalize one inline text node according to its effective white-space.
@@ -127,7 +145,7 @@ function reserveCreate(
 
   elements.forEach(elem => {
     elem.setAttribute(attrKey, 'true')
-    ELEMENT_TO_CREATE_RESERVATION.set(elem, reservation)
+    setCreateReservation(elem, attrKey, reservation)
   })
 
   let cleaned = false
@@ -137,9 +155,8 @@ function reserveCreate(
     if (cleaned) { return }
     cleaned = true
     elements.forEach(elem => {
-      if (ELEMENT_TO_CREATE_RESERVATION.get(elem) !== reservation) { return }
+      if (!deleteCreateReservation(elem, attrKey, reservation)) { return }
 
-      ELEMENT_TO_CREATE_RESERVATION.delete(elem)
       elem.removeAttribute(attrKey)
     })
     editor.off(EditorEvents.DESTROYED, onDestroyed)
