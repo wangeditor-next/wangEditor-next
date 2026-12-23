@@ -8,7 +8,9 @@ import { IToolbarConfig } from '../config/interface'
 import { IDomEditor } from '../editor/interface'
 import Toolbar from '../menus/bar/Toolbar'
 import { DOMElement } from '../utils/dom'
-import { EDITOR_TO_TOOLBAR, TOOLBAR_TO_EDITOR } from '../utils/weak-maps'
+import {
+  EDITOR_DESTROYING, EDITOR_TO_TOOLBAR, TOOLBAR_TO_EDITOR,
+} from '../utils/weak-maps'
 import { reserveCreateToolbar } from './helper'
 
 interface ICreateOption {
@@ -19,6 +21,9 @@ interface ICreateOption {
 export default function (editor: IDomEditor | null, option: ICreateOption): Toolbar {
   if (editor == null) {
     throw new Error('Cannot create toolbar, because editor is null')
+  }
+  if (EDITOR_DESTROYING.has(editor)) {
+    throw new Error('Cannot create toolbar, because editor is destroying')
   }
   const { selector, config = {} } = option
 

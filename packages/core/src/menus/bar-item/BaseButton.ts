@@ -5,6 +5,7 @@
 
 import $, { Dom7Array } from '../../utils/dom'
 import { promiseResolveThen } from '../../utils/util'
+import { BAR_ITEM_TO_EDITOR } from '../../utils/weak-maps'
 import { clearSvgStyle } from '../helpers/helpers'
 import { IButtonMenu, IDropPanelMenu, IModalMenu } from '../interface'
 import { getEditorInstance, IBarItem } from './index'
@@ -57,6 +58,9 @@ abstract class BaseButton implements IBarItem {
   }
 
   private init() {
+    // toolbar 可能在 menu getter 中已销毁，当前 item 不会再绑定 editor
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
     // 设置 button 属性
     this.setActive()
     this.setDisabled()

@@ -9,6 +9,7 @@ import { IDomEditor } from '../..'
 import { EditorEvents } from '../../config/interface'
 import $, { Dom7Array } from '../../utils/dom'
 import {
+  EDITOR_DESTROYING,
   EDITOR_TO_HOVER_BAR,
   EDITOR_TO_PANEL_AND_MODAL,
   EDITOR_TO_SELECTION,
@@ -100,39 +101,45 @@ export const withDOM = <T extends Editor>(editor: T) => {
   // destroy
   e.destroy = () => {
     // 销毁相关实例（会销毁 DOM）
-    if (e.isDestroyed) { return }
-    // fix https://github.com/wangeditor-next/wangeditor-next-v5/issues/457
-    // A headless editor (no selector) has no textarea, but must still be
-    // destroyable and emit DESTROYED.
-    const textarea = EDITOR_TO_TEXTAREA.get(e)
+    if (e.isDestroyed || EDITOR_DESTROYING.has(e)) { return }
+    EDITOR_DESTROYING.add(e)
 
-    if (textarea) {
-      textarea.destroy()
-      EDITOR_TO_TEXTAREA.delete(e)
-      TEXTAREA_TO_EDITOR.delete(textarea)
+    try {
+      // fix https://github.com/wangeditor-next/wangeditor-next-v5/issues/457
+      // A headless editor (no selector) has no textarea, but must still be
+      // destroyable and emit DESTROYED.
+      const textarea = EDITOR_TO_TEXTAREA.get(e)
+
+      if (textarea) {
+        textarea.destroy()
+        EDITOR_TO_TEXTAREA.delete(e)
+        TEXTAREA_TO_EDITOR.delete(textarea)
+      }
+
+      const toolbar = DomEditor.getToolbar(e)
+
+      if (toolbar) {
+        toolbar.destroy()
+        EDITOR_TO_TOOLBAR.delete(e)
+        TOOLBAR_TO_EDITOR.delete(toolbar)
+      }
+
+      const hoverbar = DomEditor.getHoverbar(e)
+
+      if (hoverbar) {
+        hoverbar.destroy()
+        EDITOR_TO_HOVER_BAR.delete(e)
+        HOVER_BAR_TO_EDITOR.delete(hoverbar)
+      }
+
+      // 修改属性
+      e.isDestroyed = true
+
+      // 触发自定义事件
+      e.emit(EditorEvents.DESTROYED)
+    } finally {
+      EDITOR_DESTROYING.delete(e)
     }
-
-    const toolbar = DomEditor.getToolbar(e)
-
-    if (toolbar) {
-      toolbar.destroy()
-      EDITOR_TO_TOOLBAR.delete(e)
-      TOOLBAR_TO_EDITOR.delete(toolbar)
-    }
-
-    const hoverbar = DomEditor.getHoverbar(e)
-
-    if (hoverbar) {
-      hoverbar.destroy()
-      EDITOR_TO_HOVER_BAR.delete(e)
-      HOVER_BAR_TO_EDITOR.delete(hoverbar)
-    }
-
-    // 修改属性
-    e.isDestroyed = true
-
-    // 触发自定义事件
-    e.emit(EditorEvents.DESTROYED)
   }
 
   // scroll to elem

@@ -6,6 +6,7 @@ import flushPromises from '../../../../tests/utils/flush-promises'
 import { EditorEvents } from '../../src/config/interface'
 import createEditor from '../../src/create/create-editor'
 import createToolbar from '../../src/create/create-toolbar'
+import { reserveCreateToolbar } from '../../src/create/helper'
 import { DomEditor } from '../../src/editor/dom-editor'
 import { MENU_ITEM_FACTORIES } from '../../src/menus/register'
 import { EDITOR_TO_TOOLBAR, TOOLBAR_TO_EDITOR } from '../../src/utils/weak-maps'
@@ -444,6 +445,127 @@ describe('standalone toolbar destroy cleanup', () => {
       delete MENU_ITEM_FACTORIES[skippedKey]
       process.off('unhandledRejection', onRejection)
       process.off('uncaughtException', onException)
+    }
+  })
+
+  test('reserves every matched container and preserves successor ownership', () => {
+    const editor = createEditorWith('#editorA', '<p>reservation</p>')
+    const containerA = document.querySelector('#toolbarA') as HTMLElement
+    const containerB = document.querySelector('#toolbarB') as HTMLElement
+
+    containerA.classList.add('overlapping-toolbar')
+    containerB.classList.add('overlapping-toolbar')
+
+    const existingReservation = reserveCreateToolbar(editor, containerB)
+
+    expect(existingReservation).not.toBeNull()
+    expect(reserveCreateToolbar(editor, '.overlapping-toolbar')).toBeNull()
+
+    existingReservation?.()
+    expect(containerB.getAttribute('data-w-e-toolbar')).toBeNull()
+
+    const firstReservation = reserveCreateToolbar(editor, '.overlapping-toolbar')
+
+    expect(firstReservation).not.toBeNull()
+    expect(containerA.getAttribute('data-w-e-toolbar')).toBe('true')
+    expect(containerB.getAttribute('data-w-e-toolbar')).toBe('true')
+
+    // 模拟外部释放后由新的 reservation 接管同一个容器
+    containerB.removeAttribute('data-w-e-toolbar')
+    const successorReservation = reserveCreateToolbar(editor, containerB)
+
+    expect(successorReservation).not.toBeNull()
+
+    firstReservation?.()
+    expect(containerA.getAttribute('data-w-e-toolbar')).toBeNull()
+    expect(containerB.getAttribute('data-w-e-toolbar')).toBe('true')
+
+    successorReservation?.()
+    expect(containerB.getAttribute('data-w-e-toolbar')).toBeNull()
+    editor.destroy()
+  })
+
+  test('rejects toolbar creation re-entered while the editor is destroying', async () => {
+    const editor = createEditorWith('#editorA', '<p>reentrant</p>')
+
+    await flushPromises()
+    await flushPromises()
+
+    createToolbarWith(editor, '#toolbarA')
+    await flushPromises()
+    await flushPromises()
+
+    const container = document.querySelector('#toolbarA') as HTMLElement
+    const removeAttribute = container.removeAttribute.bind(container)
+    let attempted = false
+    let creationError: unknown = null
+
+    container.removeAttribute = ((name: string) => {
+      removeAttribute(name)
+
+      if (name !== 'data-w-e-toolbar' || attempted) { return }
+
+      attempted = true
+      try {
+        createToolbarWith(editor, container)
+      } catch (error) {
+        creationError = error
+      }
+    }) as typeof container.removeAttribute
+
+    editor.destroy()
+    await flushPromises()
+
+    expect(attempted).toBe(true)
+    expect(creationError).toBeInstanceOf(Error)
+    expect((creationError as Error).message).toContain('editor is destroying')
+    expect(container.getAttribute('data-w-e-toolbar')).toBeNull()
+    expect(container.querySelectorAll('.w-e-toolbar')).toHaveLength(0)
+    expect(DomEditor.getToolbar(editor)).toBeNull()
+  })
+
+  test('stops registration when a menu getter destroys the toolbar', async () => {
+    const getterKey = 'toolbarDestroyGetterMenu'
+    let toolbarRef: any = null
+
+    MENU_ITEM_FACTORIES[getterKey] = () => ({
+      title: 'Getter',
+      tag: 'button',
+      get iconSvg() {
+        toolbarRef?.destroy()
+        return '<svg></svg>'
+      },
+      getValue: () => '',
+      isActive: () => false,
+      isDisabled: () => false,
+      exec: vi.fn(),
+    }) as any
+
+    try {
+      const editor = createEditorWith('#editorA', '<p>getter</p>')
+
+      await flushPromises()
+      await flushPromises()
+
+      toolbarRef = createToolbar(editor, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [getterKey] },
+      })
+      const container = document.querySelector('#toolbarA') as HTMLElement
+
+      await flushPromises()
+      await flushPromises()
+
+      expect((toolbarRef as any).destroyed).toBe(true)
+      expect(DomEditor.getToolbar(editor)).toBeNull()
+      expect(container.getAttribute('data-w-e-toolbar')).toBeNull()
+      expect(container.querySelectorAll('.w-e-toolbar')).toHaveLength(0)
+      expect(container.querySelectorAll(`[data-menu-key="${getterKey}"]`)).toHaveLength(0)
+
+      editor.destroy()
+      await flushPromises()
+    } finally {
+      delete MENU_ITEM_FACTORIES[getterKey]
     }
   })
 

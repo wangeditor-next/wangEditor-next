@@ -16,6 +16,10 @@ const KEEP_NEWLINE_WHITE_SPACE = ['pre', 'pre-wrap', 'pre-line', 'break-spaces']
 // Subset that also keeps horizontal whitespace runs.
 const KEEP_SPACE_WHITE_SPACE = ['pre', 'pre-wrap', 'break-spaces']
 
+// A selector can match several containers. Track which reservation owns each
+// marker so a stale cleanup cannot remove a successor's marker.
+const ELEMENT_TO_CREATE_RESERVATION = new WeakMap<DOMElement, object>()
+
 /**
  * Normalize one inline text node according to its effective white-space.
  * Authored newlines inside pre/pre-wrap/pre-line/break-spaces become <br> so
@@ -112,13 +116,19 @@ function reserveCreate(
 ): (() => void) | null {
   // @ts-ignore
   const $elem = $(selector)
+  const elements = Array.from($elem as unknown as ArrayLike<DOMElement>)
 
-  if ($elem.attr(attrKey)) {
+  if (elements.some(elem => elem.hasAttribute(attrKey))) {
     return null // 有属性，说明已经创建过
   }
 
   // 至此，说明未创建过，则记录
-  $elem.attr(attrKey, 'true')
+  const reservation = {}
+
+  elements.forEach(elem => {
+    elem.setAttribute(attrKey, 'true')
+    ELEMENT_TO_CREATE_RESERVATION.set(elem, reservation)
+  })
 
   let cleaned = false
   let onDestroyed: () => void = () => {}
@@ -126,7 +136,12 @@ function reserveCreate(
   const release = () => {
     if (cleaned) { return }
     cleaned = true
-    $elem.removeAttr(attrKey)
+    elements.forEach(elem => {
+      if (ELEMENT_TO_CREATE_RESERVATION.get(elem) !== reservation) { return }
+
+      ELEMENT_TO_CREATE_RESERVATION.delete(elem)
+      elem.removeAttribute(attrKey)
+    })
     editor.off(EditorEvents.DESTROYED, onDestroyed)
   }
 

@@ -245,6 +245,9 @@ class Toolbar {
 
     const $toolbar = this.$toolbar
     const group = createBarItemGroup(menu)
+
+    if (this.destroyed) { return }
+
     const { menuKeys = [] } = menu
     const { excludeKeys = [] } = this.config
 
@@ -302,18 +305,38 @@ class Toolbar {
     // 替换 icon svg
     const menuConf = editor.getMenuConfig(key)
 
-    if (menuConf && menuConf.iconSvg !== undefined) {
-      menu.iconSvg = menuConf.iconSvg
+    if (this.destroyed) { return }
+
+    const menuConfIconSvg = menuConf?.iconSvg
+
+    if (this.destroyed) { return }
+
+    if (menuConfIconSvg !== undefined) {
+      menu.iconSvg = menuConfIconSvg
+      if (this.destroyed) { return }
     }
 
-    if (toolbarOverride.iconSvg !== undefined) {
-      menu.iconSvg = toolbarOverride.iconSvg
+    const overrideIconSvg = toolbarOverride.iconSvg
+
+    if (this.destroyed) { return }
+
+    if (overrideIconSvg !== undefined) {
+      menu.iconSvg = overrideIconSvg
+      if (this.destroyed) { return }
     }
-    if (toolbarOverride.title !== undefined) {
-      (menu as unknown as { title?: string }).title = toolbarOverride.title
+
+    const overrideTitle = toolbarOverride.title
+
+    if (this.destroyed) { return }
+
+    if (overrideTitle !== undefined) {
+      (menu as unknown as { title?: string }).title = overrideTitle
+      if (this.destroyed) { return }
     }
 
     const toolbarItem = createBarItem(key, menu, inGroup)
+
+    if (this.destroyed) { return }
 
     this.toolbarItems.push(toolbarItem)
 
@@ -403,6 +426,9 @@ class Toolbar {
 
     // 清空属性
     this.menus = {}
+    this.toolbarItems.forEach(toolbarItem => {
+      BAR_ITEM_TO_EDITOR.delete(toolbarItem)
+    })
     this.toolbarItems = []
   }
 }

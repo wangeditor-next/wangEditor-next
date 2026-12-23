@@ -5,6 +5,7 @@
 
 import $, { Dom7Array } from '../../utils/dom'
 import { promiseResolveThen } from '../../utils/util'
+import { BAR_ITEM_TO_EDITOR } from '../../utils/weak-maps'
 import { gen$downArrow } from '../helpers/helpers'
 import { IOption, ISelectMenu } from '../interface'
 import SelectList from '../panel-and-modal/SelectList'
@@ -63,6 +64,9 @@ class BarItemSelect implements IBarItem {
   }
 
   private init() {
+    // toolbar 可能在 menu getter 中已销毁，当前 item 不会再绑定 editor
+    if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
+
     // 设置 select 属性
     this.setSelectedValue()
 
