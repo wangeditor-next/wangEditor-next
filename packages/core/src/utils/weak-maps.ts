@@ -29,8 +29,12 @@ export const EDITOR_TO_TOOLBAR = new WeakMap<IDomEditor, Toolbar>()
 export const HOVER_BAR_TO_EDITOR = new WeakMap<HoverBar, IDomEditor>()
 export const EDITOR_TO_HOVER_BAR = new WeakMap<IDomEditor, HoverBar>()
 export const BAR_ITEM_TO_EDITOR = new WeakMap<IBarItem, IDomEditor>()
+export const BAR_ITEM_TO_TOOLBAR = new WeakMap<IBarItem, Toolbar>()
 export const EDITOR_TO_PANEL_AND_MODAL = new WeakMap<IDomEditor, Set<PanelAndModal>>()
 export const PANEL_OR_MODAL_TO_EDITOR = new WeakMap<PanelAndModal, IDomEditor>()
+
+// editor 是否正在执行 destroy 流程
+export const EDITOR_DESTROYING = new WeakSet<IDomEditor>()
 
 // config
 export const EDITOR_TO_CONFIG = new WeakMap<IDomEditor, IEditorConfig>()

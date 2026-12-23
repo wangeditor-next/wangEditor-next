@@ -26,6 +26,10 @@ export interface IBarItem {
 // menu -> barItem
 const MENU_TO_BAR_ITEM = new WeakMap<MenuType, IBarItem>()
 
+export function deleteBarItem(menu: MenuType) {
+  MENU_TO_BAR_ITEM.delete(menu)
+}
+
 export function getEditorInstance(item: IBarItem): IDomEditor {
   const editor = BAR_ITEM_TO_EDITOR.get(item)
 

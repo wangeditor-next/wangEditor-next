@@ -16,6 +16,28 @@ const KEEP_NEWLINE_WHITE_SPACE = ['pre', 'pre-wrap', 'pre-line', 'break-spaces']
 // Subset that also keeps horizontal whitespace runs.
 const KEEP_SPACE_WHITE_SPACE = ['pre', 'pre-wrap', 'break-spaces']
 
+// A selector can match several containers, and one container can reserve
+// different marker attributes. Track ownership by both element and attribute
+// so a stale cleanup cannot remove another reservation's marker.
+const ELEMENT_TO_CREATE_RESERVATIONS = new WeakMap<DOMElement, Map<string, object>>()
+
+function setCreateReservation(elem: DOMElement, attrKey: string, reservation: object) {
+  const reservations = ELEMENT_TO_CREATE_RESERVATIONS.get(elem) || new Map<string, object>()
+
+  reservations.set(attrKey, reservation)
+  ELEMENT_TO_CREATE_RESERVATIONS.set(elem, reservations)
+}
+
+function deleteCreateReservation(elem: DOMElement, attrKey: string, reservation: object) {
+  const reservations = ELEMENT_TO_CREATE_RESERVATIONS.get(elem)
+
+  if (reservations?.get(attrKey) !== reservation) { return false }
+
+  reservations.delete(attrKey)
+  if (reservations.size === 0) { ELEMENT_TO_CREATE_RESERVATIONS.delete(elem) }
+  return true
+}
+
 /**
  * Normalize one inline text node according to its effective white-space.
  * Authored newlines inside pre/pre-wrap/pre-line/break-spaces become <br> so
@@ -101,27 +123,53 @@ function keepsPreservedWhitespace(root: HTMLElement): boolean {
   return false
 }
 
-function isRepeatedCreate(
+/**
+ * Record that an editor child owns this DOM container.
+ * Returns a cleanup callback when reserved, or null when already reserved.
+ */
+function reserveCreate(
   editor: IDomEditor,
   attrKey: string,
   selector: string | DOMElement,
-): boolean {
+): (() => void) | null {
   // @ts-ignore
   const $elem = $(selector)
+  const elements = Array.from($elem as unknown as ArrayLike<DOMElement>)
 
-  if ($elem.attr(attrKey)) {
-    return true // 有属性，说明已经创建过
+  if (elements.some(elem => elem.hasAttribute(attrKey))) {
+    return null // 有属性，说明已经创建过
   }
 
   // 至此，说明未创建过，则记录
-  $elem.attr(attrKey, 'true')
+  const reservation = {}
 
-  // 销毁时删除属性
-  editor.on(EditorEvents.DESTROYED, () => {
-    $elem.removeAttr(attrKey)
+  elements.forEach(elem => {
+    elem.setAttribute(attrKey, 'true')
+    setCreateReservation(elem, attrKey, reservation)
   })
 
-  return false
+  let cleaned = false
+  let onDestroyed: () => void = () => {}
+
+  const release = () => {
+    if (cleaned) { return }
+    cleaned = true
+    elements.forEach(elem => {
+      if (!deleteCreateReservation(elem, attrKey, reservation)) { return }
+
+      elem.removeAttribute(attrKey)
+    })
+    editor.off(EditorEvents.DESTROYED, onDestroyed)
+  }
+
+  onDestroyed = () => {
+    release()
+  }
+
+  // 销毁时删除属性
+  editor.on(EditorEvents.DESTROYED, onDestroyed)
+
+  return release
 }
 
 /**
@@ -131,17 +179,17 @@ export function isRepeatedCreateTextarea(
   editor: IDomEditor,
   selector: string | DOMElement,
 ): boolean {
-  return isRepeatedCreate(editor, 'data-w-e-textarea', selector)
+  return reserveCreate(editor, 'data-w-e-textarea', selector) === null
 }
 
 /**
- * 检查是否重复创建 toolbar
+ * Reserve the toolbar container marker and return its cleanup callback.
  */
-export function isRepeatedCreateToolbar(
+export function reserveCreateToolbar(
   editor: IDomEditor,
   selector: string | DOMElement,
-): boolean {
-  return isRepeatedCreate(editor, 'data-w-e-toolbar', selector)
+): (() => void) | null {
+  return reserveCreate(editor, 'data-w-e-toolbar', selector)
 }
 
 /**

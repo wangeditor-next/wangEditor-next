@@ -15,7 +15,9 @@ import { IDomEditor } from '../../editor/interface'
 import { i18nListenLanguage } from '../../i18n'
 import $ from '../../utils/dom'
 import { promiseResolveThen } from '../../utils/util'
-import { BAR_ITEM_TO_EDITOR, HOVER_BAR_TO_EDITOR } from '../../utils/weak-maps'
+import {
+  BAR_ITEM_TO_EDITOR, BAR_ITEM_TO_TOOLBAR, HOVER_BAR_TO_EDITOR,
+} from '../../utils/weak-maps'
 import { createBarItem, IBarItem } from '../bar-item/index'
 import { gen$barItemDivider } from '../helpers/helpers'
 import { correctPosition, getPositionByNode, getPositionBySelection } from '../helpers/position'
@@ -222,6 +224,8 @@ class HoverBar {
 
     // 保存 barItem 和 editor 的关系
     BAR_ITEM_TO_EDITOR.set(barItem, editor)
+    // hoverbar 接管共享 item 后，旧 toolbar 不再拥有其 editor 映射
+    BAR_ITEM_TO_TOOLBAR.delete(barItem)
 
     // 添加 DOM
     const $elem = this.$elem
@@ -271,7 +275,6 @@ class HoverBar {
     let matchNode: Node | null = null
     let matchMenuKeys: string[] = []
 
-    // eslint-disable-next-line guard-for-in
     for (const elemType in keysConf) {
       const conf = keysConf[elemType]
       const { match, menuKeys = [] } = conf
