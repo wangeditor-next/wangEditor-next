@@ -105,12 +105,13 @@ class BarItemSelect implements IBarItem {
 
       if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
 
-      this.selectList = new SelectList(editor, selectPanelWidth)
-      const selectList = this.selectList
       const options = getOptions.call(menu, editor)
 
       if (!BAR_ITEM_TO_EDITOR.has(this)) { return }
 
+      const selectList = new SelectList(editor, selectPanelWidth)
+
+      this.selectList = selectList
       selectList.renderList(options)
       selectList.appendTo(this.$elem)
       selectList.show()

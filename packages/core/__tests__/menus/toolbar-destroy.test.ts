@@ -8,8 +8,11 @@ import createEditor from '../../src/create/create-editor'
 import createToolbar from '../../src/create/create-toolbar'
 import { isRepeatedCreateTextarea, reserveCreateToolbar } from '../../src/create/helper'
 import { DomEditor } from '../../src/editor/dom-editor'
+import HoverBar from '../../src/menus/bar/HoverBar'
 import { MENU_ITEM_FACTORIES } from '../../src/menus/register'
-import { EDITOR_TO_TOOLBAR, TOOLBAR_TO_EDITOR } from '../../src/utils/weak-maps'
+import {
+  EDITOR_TO_TOOLBAR, HOVER_BAR_TO_EDITOR, TOOLBAR_TO_EDITOR,
+} from '../../src/utils/weak-maps'
 
 const menuKey = 'toolbarDestroyTestMenu'
 
@@ -901,6 +904,130 @@ describe('standalone toolbar destroy cleanup', () => {
       await flushPromises()
     } finally {
       delete MENU_ITEM_FACTORIES[selectKey]
+    }
+  })
+
+  test('rebuilds a select after getOptions cancels its first open', async () => {
+    const selectKey = 'toolbarDestroyFirstOpenSelectMenu'
+    let toolbarRef: any = null
+    let destroyOnOptions = false
+    const selectMenu = {
+      title: 'Select',
+      tag: 'select',
+      getValue: () => '',
+      getOptions: () => {
+        if (destroyOnOptions) { toolbarRef?.destroy() }
+        return [{ value: 'a', text: 'A' }]
+      },
+      isActive: () => false,
+      isDisabled: () => false,
+      exec: vi.fn(),
+    }
+
+    MENU_ITEM_FACTORIES[selectKey] = () => selectMenu as any
+
+    try {
+      const editor = createEditorWith('#editorA', '<p>first open</p>')
+
+      await flushPromises()
+      await flushPromises()
+      editor.select({ path: [0, 0], offset: 0 })
+
+      toolbarRef = createToolbar(editor, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [selectKey] },
+      })
+
+      await flushPromises()
+      await flushPromises()
+
+      destroyOnOptions = true
+      const firstButton = document.querySelector(
+        `#toolbarA [data-menu-key="${selectKey}"]`
+      ) as HTMLButtonElement
+
+      firstButton.click()
+      await flushPromises()
+      expect((toolbarRef as any).destroyed).toBe(true)
+
+      destroyOnOptions = false
+      const rebuilt = createToolbar(editor, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [selectKey] },
+      })
+
+      await flushPromises()
+      await flushPromises()
+
+      const rebuiltButton = document.querySelector(
+        `#toolbarA [data-menu-key="${selectKey}"]`
+      ) as HTMLButtonElement
+
+      rebuiltButton.click()
+      const option = document.querySelector('.w-e-select-list li') as HTMLElement
+
+      expect(option).not.toBeNull()
+      option.click()
+      expect(selectMenu.exec).toHaveBeenCalledWith(editor, 'a')
+
+      rebuilt.destroy()
+      editor.destroy()
+      await flushPromises()
+    } finally {
+      delete MENU_ITEM_FACTORIES[selectKey]
+    }
+  })
+
+  test('keeps a shared item mapped when the hoverbar takes ownership', async () => {
+    const sharedKey = 'toolbarDestroyHoverbarSharedMenu'
+    const sharedMenu = {
+      title: 'Shared',
+      tag: 'button',
+      getValue: () => '',
+      isActive: () => false,
+      isDisabled: () => false,
+      exec: vi.fn(),
+    }
+
+    MENU_ITEM_FACTORIES[sharedKey] = () => sharedMenu as any
+
+    try {
+      const editor = createEditorWith('#editorA', '<p>hoverbar</p>')
+
+      await flushPromises()
+      await flushPromises()
+      editor.select({ path: [0, 0], offset: 0 })
+
+      const toolbar = createToolbar(editor, {
+        selector: '#toolbarA',
+        config: { toolbarKeys: [sharedKey] },
+      })
+
+      await flushPromises()
+      await flushPromises()
+
+      const hoverbar = new HoverBar()
+
+      HOVER_BAR_TO_EDITOR.set(hoverbar, editor)
+      await flushPromises()
+      ;(hoverbar as any).registerSingleItem(sharedKey)
+      await flushPromises()
+
+      toolbar.destroy()
+
+      const button = document.querySelector(
+        `.w-e-hover-bar [data-menu-key="${sharedKey}"]`
+      ) as HTMLButtonElement
+
+      expect(button).not.toBeNull()
+      button.click()
+      expect(sharedMenu.exec).toHaveBeenCalledWith(editor, '')
+
+      hoverbar.destroy()
+      editor.destroy()
+      await flushPromises()
+    } finally {
+      delete MENU_ITEM_FACTORIES[sharedKey]
     }
   })
 
