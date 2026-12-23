@@ -1,5 +1,11 @@
 # Change Log
 
+## 6.7.5
+
+### Patch Changes
+
+- c0c5545: Release standalone toolbar destroy resources: remove the toolbar's editor event listeners, clear toolbar/editor instance mappings, and clear the container duplicate-creation marker so the toolbar can be recreated on the same container while the editor stays alive.
+
 ## 6.7.4
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @wangeditor-next/editor-for-react
 
+## 6.7.5
+
+### Patch Changes
+
+- @wangeditor-next/editor@6.7.5
+
 ## 6.7.4
 
 ### Patch Changes
