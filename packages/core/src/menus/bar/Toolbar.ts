@@ -48,7 +48,7 @@ class Toolbar {
 
   private destroyed = false
 
-  private readonly clearCreateGuard?: () => void
+  private clearCreateGuard?: () => void
 
   private listenersBound = false
 
@@ -390,7 +390,10 @@ class Toolbar {
     TOOLBAR_TO_EDITOR.delete(this)
 
     // 清理容器防重复创建标记及其 destroyed 监听
-    this.clearCreateGuard?.()
+    const clearCreateGuard = this.clearCreateGuard
+
+    this.clearCreateGuard = undefined
+    clearCreateGuard?.()
 
     // 销毁 DOM
     this.$toolbar.remove()

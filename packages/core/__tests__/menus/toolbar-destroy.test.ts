@@ -94,6 +94,7 @@ describe('standalone toolbar destroy cleanup', () => {
     toolbar.destroy()
 
     expect((toolbar as any).destroyed).toBe(true)
+    expect((toolbar as any).clearCreateGuard).toBeUndefined()
     expect(container.getAttribute('data-w-e-toolbar')).toBeNull()
     expect(DomEditor.getToolbar(editor)).toBeNull()
     expect(EDITOR_TO_TOOLBAR.get(editor)).toBeUndefined()

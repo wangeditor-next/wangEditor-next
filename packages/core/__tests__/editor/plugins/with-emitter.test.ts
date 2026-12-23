@@ -67,6 +67,34 @@ describe('eventBus API', () => {
     expect(n).toBe(3)
   })
 
+  it('runs a once listener with an overridden apply property', () => {
+    const editor = createEditor()
+    const fn1 = Object.assign(vi.fn(), { apply: undefined })
+    const fn2 = vi.fn()
+
+    editor.once('key1', fn1)
+    editor.once('key1', fn2)
+
+    expect(() => editor.emit('key1', 10)).not.toThrow()
+    expect(fn1).toHaveBeenCalledExactlyOnceWith(10)
+    expect(fn2).toHaveBeenCalledExactlyOnceWith(10)
+
+    editor.emit('key1', 20)
+    expect(fn1).toHaveBeenCalledTimes(1)
+    expect(fn2).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects an invalid once listener during registration', () => {
+    const editor = createEditor()
+    const fn = vi.fn()
+
+    expect(() => editor.once('key1', null as any)).toThrow(TypeError)
+
+    editor.once('key1', fn)
+    expect(() => editor.emit('key1')).not.toThrow()
+    expect(fn).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps destroy cleanup aligned after mixed on + once registrations are off', () => {
     const editor1 = createEditor()
     const fn1 = vi.fn()

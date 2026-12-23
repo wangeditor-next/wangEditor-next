@@ -139,11 +139,16 @@ export const withEmitter = <T extends Editor>(editor: T) => {
   e.once = (type, listener) => {
     const emitter = getEmitter(e)
 
+    // event-emitter@0.3.5 会在注册时立即拒绝不可调用 listener
+    if (typeof listener !== 'function') {
+      throw new TypeError(`${String(listener)} is not a function`)
+    }
+
     // 与 event-emitter@0.3.5 保持一致：先移除自身，再执行原 listener
     const onceWrapper = function (this: any, ...args: any[]) {
       emitter.off(type, onceWrapper as ee.EventListener)
       syncListenerRecords(e, emitter, type)
-      listener.apply(this, args)
+      Reflect.apply(listener, this, args)
     }
 
     ;(onceWrapper as any).__eeOnceListener__ = listener
