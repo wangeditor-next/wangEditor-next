@@ -7,7 +7,7 @@ import type {
   MethodOptions,
   Ref,
 } from 'vue'
-import { defineComponent, h, PropType, ref, watchEffect } from 'vue'
+import { defineComponent, h, onBeforeUnmount, onMounted, PropType, ref, watch } from 'vue'
 
 const componentProps = {
   // editor 实例
@@ -34,37 +34,61 @@ export default defineComponent({
   props: componentProps,
   setup(props) {
     // toolbar 容器
-    const selector = ref(null)
+    const selector = ref<HTMLElement | null>(null)
+    let toolbar: ReturnType<typeof createToolbar> | null = null
+    let boundEditor: IDomEditor | null = null
+
+    const destroyToolbar = () => {
+      const currentToolbar = toolbar
+
+      toolbar = null
+      boundEditor = null
+      currentToolbar?.destroy()
+    }
 
     /**
      * 初始化 toolbar
      */
     const create = (editor: IDomEditor) => {
-      if (!selector.value) {
+      if (!selector.value || editor.isDestroyed) {
         return
-      }
-      if (editor == null) {
-        throw new Error('Not found instance of Editor when create <Toolbar/> component')
       }
       if (DomEditor.getToolbar(editor)) {
         return
       } // 不重复创建
 
-      createToolbar({
+      toolbar = createToolbar({
         editor,
-        selector: (selector.value! as Element) || '<div></div>',
+        selector: selector.value as Element,
         mode: props.mode,
         config: props.defaultConfig,
       })
+      boundEditor = editor
     }
 
-    watchEffect(() => {
-      const { editor } = props
-
+    const syncToolbar = (editor: IDomEditor | undefined) => {
+      if (boundEditor !== (editor ?? null)) {
+        destroyToolbar()
+      }
       if (editor == null) {
         return
       }
       create(editor) // 初始化 toolbar
+    }
+
+    onMounted(() => {
+      syncToolbar(props.editor)
+    })
+
+    watch(
+      () => props.editor,
+      editor => {
+        syncToolbar(editor)
+      }
+    )
+
+    onBeforeUnmount(() => {
+      destroyToolbar()
     })
 
     return {
