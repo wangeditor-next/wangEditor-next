@@ -17,7 +17,12 @@ import {
 } from 'slate'
 
 import { bindTableResizeCleanup } from './column-resize'
-import { isSupportedTableCellBlock, normalizeTableContent } from './helpers'
+import {
+  isSupportedTableCellBlock,
+  isTableCellInlineChild,
+  normalizeTableCellChildren,
+  normalizeTableContent,
+} from './helpers'
 import { insertInlineCellHtml } from './inline-paste'
 import { withRectangularClipboard } from './rectangular-clipboard'
 import { TableCursor } from './table-cursor'
@@ -65,9 +70,97 @@ function insertSupportedCellHtml(editor: IDomEditor, data: DataTransfer, html: s
   return true
 }
 
+function isSelectionInsideSingleTableCell(editor: IDomEditor): boolean {
+  const { selection } = editor
+
+  if (selection == null) {
+    return false
+  }
+  if ((EDITOR_TO_SELECTION.get(editor) || []).length > 0) {
+    return false
+  }
+
+  const cellPath = selection.anchor.path.slice(0, 3)
+
+  if (cellPath.length !== 3 || !Path.equals(cellPath, selection.focus.path.slice(0, 3))) {
+    return false
+  }
+
+  try {
+    const [node] = Editor.node(editor, cellPath)
+
+    return SlateElement.isElement(node) && DomEditor.getNodeType(node) === 'table-cell'
+  } catch {
+    return false
+  }
+}
+
+function isSingleCellTableCell(cell: SlateElement): boolean {
+  const {
+    colSpan = 1,
+    rowSpan = 1,
+    hidden = false,
+  } = cell as SlateElement & {
+    colSpan?: number
+    rowSpan?: number
+    hidden?: boolean
+  }
+
+  return colSpan === 1 && rowSpan === 1 && !hidden
+}
+
+/**
+ * A Slate fragment copied from inside a cell is wrapped in the whole table.
+ * Only unwrap a strict 1x1 table when pasting into a single cell so rectangular
+ * multi-cell clipboard fragments keep their existing paste semantics.
+ */
+function unwrapSingleCellTableFragment(
+  editor: IDomEditor,
+  fragment: Descendant[]
+): Descendant[] | null {
+  if (fragment.length !== 1) {
+    return null
+  }
+
+  const [table] = fragment
+
+  if (
+    !SlateElement.isElement(table) ||
+    DomEditor.getNodeType(table) !== 'table' ||
+    table.children.length !== 1
+  ) {
+    return null
+  }
+
+  const [row] = table.children
+
+  if (
+    !SlateElement.isElement(row) ||
+    DomEditor.getNodeType(row) !== 'table-row' ||
+    row.children.length !== 1
+  ) {
+    return null
+  }
+
+  const [cell] = row.children
+
+  if (
+    !SlateElement.isElement(cell) ||
+    DomEditor.getNodeType(cell) !== 'table-cell' ||
+    !isSingleCellTableCell(cell)
+  ) {
+    return null
+  }
+
+  const children = normalizeTableCellChildren(editor, cell.children)
+
+  return isSupportedCellFragment(editor, children) ? children : null
+}
+
 function parseSupportedSlateFragment(
   editor: IDomEditor,
-  encodedFragment: string
+  encodedFragment: string,
+  allowSingleCellTable = false
 ): Descendant[] | null {
   if (!encodedFragment) {
     return null
@@ -76,6 +169,18 @@ function parseSupportedSlateFragment(
   try {
     const decoded = decodeURIComponent(window.atob(encodedFragment))
     const fragment = JSON.parse(decoded) as Descendant[]
+
+    if (!Array.isArray(fragment)) {
+      return null
+    }
+
+    if (allowSingleCellTable) {
+      const unwrapped = unwrapSingleCellTableFragment(editor, fragment)
+
+      if (unwrapped != null) {
+        return unwrapped
+      }
+    }
 
     return isSupportedCellFragment(editor, fragment) ? fragment : null
   } catch {
@@ -301,7 +406,7 @@ function withTable<T extends IDomEditor>(editor: T): T {
   newEditor.transformInitialContent = content => {
     const transformed = transformInitialContent ? transformInitialContent(content) : content
 
-    return normalizeTableContent(transformed)
+    return normalizeTableContent(newEditor, transformed)
   }
 
   // 重写 insertBreak - block cell content delegates to the normal block break behavior
@@ -468,9 +573,23 @@ function withTable<T extends IDomEditor>(editor: T): T {
     const type = DomEditor.getNodeType(node)
 
     if (type !== 'table') {
-      if (type === 'table-cell' && SlateElement.isElement(node) && node.children.length === 0) {
-        Transforms.insertNodes(newEditor, DomEditor.genEmptyParagraph(), { at: path.concat(0) })
-        return
+      if (type === 'table-cell' && SlateElement.isElement(node)) {
+        if (node.children.length === 0) {
+          Transforms.insertNodes(newEditor, DomEditor.genEmptyParagraph(), { at: path.concat(0) })
+          return
+        }
+
+        if (node.children.some(child => isTableCellInlineChild(newEditor, child))) {
+          const normalized = normalizeTableCellChildren(newEditor, node.children)
+
+          Editor.withoutNormalizing(newEditor, () => {
+            for (let i = node.children.length - 1; i >= 0; i -= 1) {
+              Transforms.removeNodes(newEditor, { at: path.concat(i) })
+            }
+            Transforms.insertNodes(newEditor, normalized, { at: path.concat(0) })
+          })
+          return
+        }
       }
 
       // 未命中 table ，执行默认的 normalizeNode
@@ -496,7 +615,11 @@ function withTable<T extends IDomEditor>(editor: T): T {
       return
     }
 
-    const fragment = parseSupportedSlateFragment(newEditor, data.getData('application/x-slate-fragment'))
+    const fragment = parseSupportedSlateFragment(
+      newEditor,
+      data.getData('application/x-slate-fragment'),
+      isSelectionInsideSingleTableCell(newEditor)
+    )
     const html = data.getData('text/html')
 
     if (fragment) {

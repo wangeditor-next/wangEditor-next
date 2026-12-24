@@ -31,29 +31,69 @@ export function cloneTableCellChildren(children: Descendant[]): Descendant[] {
   })
 }
 
-export function normalizeTableCellChildren(children: Descendant[]): Descendant[] {
-  const normalized: Descendant[] = []
-  let textRun: Descendant[] = []
+export function isTableCellInlineChild(editor: IDomEditor, child: Descendant): boolean {
+  return Text.isText(child) || (SlateElement.isElement(child) && editor.isInline(child))
+}
 
-  const flushTextRun = () => {
-    if (textRun.length === 0) {
+function normalizeInlineParagraphChildren(
+  editor: IDomEditor,
+  children: Descendant[]
+): Descendant[] {
+  const normalized: Descendant[] = []
+
+  children.forEach(child => {
+    if (SlateElement.isElement(child) && editor.isInline(child)) {
+      const previous = normalized[normalized.length - 1]
+
+      // Slate requires inline nodes to be surrounded by text nodes.
+      if (previous == null || !Text.isText(previous)) {
+        normalized.push({ text: '' })
+      }
+      normalized.push(child)
       return
     }
 
-    normalized.push({ type: 'paragraph', children: textRun })
-    textRun = []
+    normalized.push(Text.isText(child) ? { ...child } : child)
+  })
+
+  const last = normalized[normalized.length - 1]
+
+  if (last != null && SlateElement.isElement(last) && editor.isInline(last)) {
+    normalized.push({ text: '' })
+  }
+
+  return normalized
+}
+
+export function normalizeTableCellChildren(
+  editor: IDomEditor,
+  children: Descendant[]
+): Descendant[] {
+  const normalized: Descendant[] = []
+  let inlineRun: Descendant[] = []
+
+  const flushInlineRun = () => {
+    if (inlineRun.length === 0) {
+      return
+    }
+
+    normalized.push({
+      type: 'paragraph',
+      children: normalizeInlineParagraphChildren(editor, inlineRun),
+    })
+    inlineRun = []
   }
 
   children.forEach(child => {
-    if (Text.isText(child)) {
-      textRun.push({ ...child })
+    if (isTableCellInlineChild(editor, child)) {
+      inlineRun.push(child)
       return
     }
 
-    flushTextRun()
+    flushInlineRun()
     normalized.push(child)
   })
-  flushTextRun()
+  flushInlineRun()
 
   return normalized.length > 0 ? normalized : createEmptyTableCell().children
 }
@@ -102,7 +142,7 @@ export function isSupportedTableCellBlock(editor: IDomEditor, node: Descendant):
   return false
 }
 
-export function normalizeTableContent(content: Descendant[]): Descendant[] {
+export function normalizeTableContent(editor: IDomEditor, content: Descendant[]): Descendant[] {
   return content.map(node => {
     if (Text.isText(node)) {
       return node
@@ -111,11 +151,11 @@ export function normalizeTableContent(content: Descendant[]): Descendant[] {
     if (node.type === 'table-cell') {
       return {
         ...node,
-        children: normalizeTableCellChildren(node.children),
+        children: normalizeTableCellChildren(editor, node.children),
       }
     }
 
-    const children = normalizeTableContent(node.children)
+    const children = normalizeTableContent(editor, node.children)
 
     if (children.every((child, index) => child === node.children[index])) {
       return node
