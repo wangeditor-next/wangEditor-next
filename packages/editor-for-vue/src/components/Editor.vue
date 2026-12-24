@@ -7,7 +7,17 @@ import type {
   MethodOptions,
   Ref,
 } from 'vue'
-import { defineComponent, h, onMounted, PropType, ref, shallowRef, toRaw, watch } from 'vue'
+import {
+  defineComponent,
+  h,
+  onBeforeUnmount,
+  onMounted,
+  PropType,
+  ref,
+  shallowRef,
+  toRaw,
+  watch,
+} from 'vue'
 
 import { genErrorInfo } from '../utils/create-info'
 
@@ -64,15 +74,23 @@ export default defineComponent({
 
     const editorRef = shallowRef<null | IDomEditor>(null) // editor 实例，必须用 shallowRef
 
+    let editorInstance: IDomEditor | null = null
+    let isUnmounted = false
     let pendingModelValue: string | undefined
     let lastEmitted: { html: string; content: SlateDescendant[] } | undefined
 
     function syncModelValue(html: string) {
+      if (isUnmounted) {
+        return
+      }
       const editor = editorRef.value
 
       if (editor == null) {
         // 创建完成前仅保留父组件最后一次更新，空字符串也表示更新。
         pendingModelValue = html
+        return
+      }
+      if (editor.isDestroyed) {
         return
       }
 
@@ -95,7 +113,7 @@ export default defineComponent({
       // 获取原始数据，解除响应式特性
       const defaultContent = toRaw(props.defaultContent)
 
-      createEditor({
+      editorInstance = createEditor({
         selector: box.value! as Element,
         mode: props.mode,
         content: defaultContent || [],
@@ -103,6 +121,9 @@ export default defineComponent({
         config: {
           ...props.defaultConfig,
           onCreated(editor: IDomEditor) {
+            if (isUnmounted || editor.isDestroyed) {
+              return
+            }
             editorRef.value = editor // 记录 editor 实例
 
             const modelValue = pendingModelValue
@@ -134,6 +155,14 @@ export default defineComponent({
             }
           },
           onDestroyed(editor: IDomEditor) {
+            if (editorRef.value === editor) {
+              editorRef.value = null
+            }
+            if (editorInstance === editor) {
+              editorInstance = null
+            }
+            pendingModelValue = undefined
+            lastEmitted = undefined
             context.emit('onDestroyed', editor)
             if (props.defaultConfig.onDestroyed) {
               const info = genErrorInfo('onDestroyed')
@@ -196,6 +225,23 @@ export default defineComponent({
      */
     onMounted(() => {
       initEditor()
+    })
+
+    /**
+     * 组件卸载前自动销毁编辑器，保留 @onDestroyed 事件送达
+     */
+    onBeforeUnmount(() => {
+      isUnmounted = true
+      const editor = editorInstance ?? editorRef.value
+
+      editorInstance = null
+      editorRef.value = null
+      pendingModelValue = undefined
+      lastEmitted = undefined
+
+      if (editor != null && !editor.isDestroyed) {
+        editor.destroy()
+      }
     })
 
     // 监听 v-model 值变化

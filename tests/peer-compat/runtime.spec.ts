@@ -217,6 +217,353 @@ test('Vue applies a previous emitted value after a new edit changes the editor',
   await expect.poll(() => vueState(page)).toMatchObject({ model: edited, html: edited })
 })
 
+test('Vue auto-destroys editor and toolbar on unmount and restores full functionality on remount', async ({
+  page,
+}) => {
+  const errors: string[] = []
+
+  page.on('pageerror', error => errors.push(error.message))
+  const baselineSelectionListeners = await page.evaluate(() =>
+    (window as any).peerCompat.getSelectionChangeListenerCount()
+  )
+
+  await page.evaluate(() => (window as any).peerCompat.mountVue())
+  const editable = page.locator('#vue [contenteditable=true]')
+
+  await expect(editable).toHaveText('initial')
+  await expect(page.locator('#vue .w-e-toolbar')).toHaveCount(1)
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as any).peerCompat.getSelectionChangeListenerCount())
+    )
+    .toBe(baselineSelectionListeners + 1)
+  await expect
+    .poll(() => vueState(page))
+    .toMatchObject({
+      isDestroyed: false,
+      hasToolbar: true,
+      destroyed: [],
+    })
+
+  // Attach an external probe listener to verify emitter listeners drop to zero after unmount.
+  const postDestroyProbeCalls = await page.evaluate(() => {
+    const api = (window as any).peerCompat
+    const editor = api.editors.vue
+    let changeCalls = 0
+    let destroyedCalls = 0
+
+    editor.on('change', () => {
+      changeCalls += 1
+    })
+    editor.on('destroyed', () => {
+      destroyedCalls += 1
+    })
+
+    // Unmount without manually calling editor.destroy().
+    api.unmountVueOnly()
+
+    // Emitting again after destroy must not invoke any retained listener.
+    editor.emit('change')
+    editor.emit('fullscreen')
+    editor.emit('unFullScreen')
+    editor.emit('destroyed')
+
+    return {
+      isDestroyed: editor.isDestroyed,
+      hasToolbar: api.getToolbar(editor) != null,
+      changeCalls,
+      destroyedCalls,
+      selectionListeners: api.getSelectionChangeListenerCount(),
+    }
+  })
+
+  expect(postDestroyProbeCalls).toEqual({
+    isDestroyed: true,
+    hasToolbar: false,
+    changeCalls: 0,
+    destroyedCalls: 1,
+    selectionListeners: baselineSelectionListeners,
+  })
+  await expect(editable).toHaveCount(0)
+  await expect(page.locator('#vue .w-e-toolbar')).toHaveCount(0)
+  expect(await vueState(page)).toMatchObject({
+    isDestroyed: true,
+    hasToolbar: false,
+    listenerCount: 0,
+    destroyed: [{ isDestroyed: true, sameInstance: true }],
+  })
+
+  // Remount into the same #vue container and verify typing, toolbar sync, selection, and undo.
+  await page.evaluate(() => (window as any).peerCompat.mountVue({ model: '<p>remounted</p>' }))
+  await expect(editable).toHaveText('remounted')
+  await expect(page.locator('#vue .w-e-toolbar')).toHaveCount(1)
+
+  await editable.click()
+  await editable.press('End')
+  await editable.pressSequentially('!')
+  await expect(editable).toHaveText('remounted!')
+
+  // Select all text and toggle bold via toolbar button to verify toolbar <-> editor linkage.
+  await page.evaluate(() => {
+    const editor = (window as any).peerCompat.editors.vue
+
+    editor.select({
+      anchor: { path: [0, 0], offset: 0 },
+      focus: { path: [0, 0], offset: 10 },
+    })
+  })
+  const boldButton = page.locator('#vue .w-e-toolbar button[data-menu-key="bold"]')
+
+  await expect(boldButton).toHaveCount(1)
+  await expect(boldButton).not.toHaveClass(/disabled/)
+  await boldButton.click()
+  await expect(page.locator('#vue [contenteditable=true] strong')).toHaveText('remounted!')
+  await expect(boldButton).toHaveClass(/active/)
+
+  // Verify selection and undo work cleanly on the remounted instance.
+  const remountState = await vueState(page)
+
+  expect(remountState.selection).toEqual({
+    anchor: { path: [0, 0], offset: 0 },
+    focus: { path: [0, 0], offset: 10 },
+  })
+  expect(remountState.html).toBe('<p><strong>remounted!</strong></p>')
+
+  await page.evaluate(() => (window as any).peerCompat.editors.vue.undo())
+  await expect(page.locator('#vue [contenteditable=true] strong')).toHaveCount(0)
+  await expect(editable).toHaveText('remounted!')
+
+  await page.evaluate(() => (window as any).peerCompat.unmountVueOnly())
+  expect(errors).toEqual([])
+})
+
+test('Vue manual editor.destroy() before or during unmount is idempotent and emits onDestroyed once', async ({
+  page,
+}) => {
+  const errors: string[] = []
+
+  page.on('pageerror', error => errors.push(error.message))
+
+  // Case A: Manual destroy before unmount.
+  await page.evaluate(() => (window as any).peerCompat.mountVue())
+  await expect(page.locator('#vue [contenteditable=true]')).toHaveText('initial')
+  await page.evaluate(() => {
+    const api = (window as any).peerCompat
+
+    api.editors.vue.destroy()
+    api.unmountVueOnly()
+  })
+  expect(await vueState(page)).toMatchObject({
+    isDestroyed: true,
+    hasToolbar: false,
+    destroyed: [{ isDestroyed: true, sameInstance: true }],
+  })
+
+  // Case B: Parent calls editor.destroy() in onBeforeUnmount (runs before child onBeforeUnmount).
+  await page.evaluate(() =>
+    (window as any).peerCompat.mountVue({ manualDestroyIn: 'beforeUnmount' })
+  )
+  await expect(page.locator('#vue [contenteditable=true]')).toHaveText('initial')
+  await page.evaluate(() => (window as any).peerCompat.unmountVueOnly())
+  expect(await vueState(page)).toMatchObject({
+    isDestroyed: true,
+    hasToolbar: false,
+    destroyed: [{ isDestroyed: true, sameInstance: true }],
+    manualDestroyCalls: [{ hook: 'beforeUnmount', alreadyDestroyed: false }],
+  })
+
+  // Case C: Parent calls editor.destroy() in later onUnmounted hook (no-op, already destroyed).
+  await page.evaluate(() => (window as any).peerCompat.mountVue({ manualDestroyIn: 'unmounted' }))
+  await expect(page.locator('#vue [contenteditable=true]')).toHaveText('initial')
+  await page.evaluate(() => (window as any).peerCompat.unmountVueOnly())
+  expect(await vueState(page)).toMatchObject({
+    isDestroyed: true,
+    hasToolbar: false,
+    destroyed: [{ isDestroyed: true, sameInstance: true }],
+    manualDestroyCalls: [{ hook: 'unmounted', alreadyDestroyed: true }],
+  })
+
+  expect(errors).toEqual([])
+})
+
+test('Vue standalone Toolbar destroys on unmount without stale callbacks and remounts cleanly while editor stays alive', async ({
+  page,
+}) => {
+  const errors: string[] = []
+
+  page.on('pageerror', error => errors.push(error.message))
+
+  await page.evaluate(() => (window as any).peerCompat.mountVue({ showToolbar: false }))
+  const editable = page.locator('#vue [contenteditable=true]')
+
+  await expect(editable).toHaveText('initial')
+  await expect(page.locator('#vue .w-e-toolbar')).toHaveCount(0)
+
+  // Mount standalone Toolbar in its own container bound to the live editor.
+  const firstMount = await page.evaluate(async () => {
+    const api = (window as any).peerCompat
+    const host = document.createElement('div')
+
+    host.id = 'vue-standalone-toolbar'
+    document.body.appendChild(host)
+
+    const editor = api.editors.vue
+    const handle = api.mountStandaloneVueToolbar('#vue-standalone-toolbar', editor)
+
+    await new Promise(resolve => setTimeout(resolve, 0))
+    ;(window as any).__standaloneToolbarHandle = handle
+    return { hasToolbar: api.getToolbar(editor) != null }
+  })
+
+  expect(firstMount.hasToolbar).toBe(true)
+  await expect(page.locator('#vue-standalone-toolbar .w-e-toolbar')).toHaveCount(1)
+
+  // Spy on old toolbar menu callbacks, unmount standalone Toolbar, and mutate the live editor.
+  const afterUnmount = await page.evaluate(async () => {
+    const api = (window as any).peerCompat
+    const editor = api.editors.vue
+    const oldToolbar = api.getToolbar(editor)
+    const listenersBeforeUnmount = api.vueState().listenerTypes
+    let staleMenuChecks = 0
+
+    ;(window as any).__oldToolbar = oldToolbar
+    const boldMenu = oldToolbar.menus?.bold
+
+    if (boldMenu) {
+      const origIsActive = boldMenu.isActive.bind(boldMenu)
+
+      boldMenu.isActive = (...args: any[]) => {
+        staleMenuChecks += 1
+        return origIsActive(...args)
+      }
+    }
+
+    // Unmount standalone Toolbar while keeping editor alive.
+    ;(window as any).__standaloneToolbarHandle.unmount()
+
+    const listenersAfterUnmount = api.vueState().listenerTypes
+    const stateRightAfterUnmount = {
+      editorDestroyed: editor.isDestroyed,
+      hasToolbar: api.getToolbar(editor) != null,
+      hasMarker: Boolean(
+        document.querySelector('#vue-standalone-toolbar [data-w-e-toolbar]')
+      ),
+      changeListenersDelta:
+        (listenersBeforeUnmount.change ?? 0) - (listenersAfterUnmount.change ?? 0),
+      fullScreenListenersDelta:
+        (listenersBeforeUnmount.fullscreen ?? 0) - (listenersAfterUnmount.fullscreen ?? 0),
+      unFullScreenListenersDelta:
+        (listenersBeforeUnmount.unFullScreen ?? 0) - (listenersAfterUnmount.unFullScreen ?? 0),
+    }
+
+    // Mutate editor & emit toolbar-relevant events; old toolbar callbacks must not fire.
+    editor.focus(true)
+    editor.insertText(' alive')
+    editor.emit('change')
+    editor.emit('fullscreen')
+    editor.emit('unFullScreen')
+    await new Promise(resolve => setTimeout(resolve, 250))
+
+    return {
+      ...stateRightAfterUnmount,
+      staleMenuChecks,
+      html: editor.getHtml(),
+    }
+  })
+
+  expect(afterUnmount).toEqual({
+    editorDestroyed: false,
+    hasToolbar: false,
+    hasMarker: false,
+    changeListenersDelta: 1,
+    fullScreenListenersDelta: 1,
+    unFullScreenListenersDelta: 1,
+    staleMenuChecks: 0,
+    html: '<p>initial alive</p>',
+  })
+  await expect(page.locator('#vue-standalone-toolbar .w-e-toolbar')).toHaveCount(0)
+
+  // Remount standalone Toolbar into the same container and verify it renders and works.
+  const remounted = await page.evaluate(async () => {
+    const api = (window as any).peerCompat
+    const editor = api.editors.vue
+    const handle = api.mountStandaloneVueToolbar('#vue-standalone-toolbar', editor)
+
+    await new Promise(resolve => setTimeout(resolve, 0))
+    ;(window as any).__standaloneToolbarHandle = handle
+    const newToolbar = api.getToolbar(editor)
+
+    return {
+      hasToolbar: newToolbar != null,
+      isNewInstance: newToolbar !== (window as any).__oldToolbar,
+    }
+  })
+
+  expect(remounted).toEqual({ hasToolbar: true, isNewInstance: true })
+  await expect(page.locator('#vue-standalone-toolbar .w-e-toolbar')).toHaveCount(1)
+
+  const boldButton = page.locator(
+    '#vue-standalone-toolbar .w-e-toolbar button[data-menu-key="bold"]'
+  )
+
+  await expect(boldButton).toHaveCount(1)
+  await page.evaluate(() => {
+    const editor = (window as any).peerCompat.editors.vue
+
+    editor.focus()
+    editor.select({
+      anchor: { path: [0, 0], offset: 0 },
+      focus: { path: [0, 0], offset: 7 },
+    })
+  })
+  await expect(boldButton).not.toHaveClass(/disabled/)
+  await boldButton.click()
+  await expect(page.locator('#vue [contenteditable=true] strong')).toHaveText('initial')
+  await expect(boldButton).toHaveClass(/active/)
+
+  // Switching :editor prop to null cleans up toolbar, and restoring it recreates toolbar.
+  await page.evaluate(async () => {
+    await (window as any).__standaloneToolbarHandle.setEditor(null)
+  })
+  await expect(page.locator('#vue-standalone-toolbar .w-e-toolbar')).toHaveCount(0)
+  expect(await vueState(page)).toMatchObject({ isDestroyed: false, hasToolbar: false })
+
+  await page.evaluate(async () => {
+    const api = (window as any).peerCompat
+
+    await (window as any).__standaloneToolbarHandle.setEditor(api.editors.vue)
+  })
+  await expect(page.locator('#vue-standalone-toolbar .w-e-toolbar')).toHaveCount(1)
+
+  await page.evaluate(() => {
+    ;(window as any).__standaloneToolbarHandle.unmount()
+    ;(window as any).peerCompat.unmountVueOnly()
+    document.querySelector('#vue-standalone-toolbar')?.remove()
+  })
+  expect(errors).toEqual([])
+})
+
+test('Vue auto-destroys editor if unmounted before async onCreated fires', async ({ page }) => {
+  const errors: string[] = []
+
+  page.on('pageerror', error => errors.push(error.message))
+  await page.evaluate(() => (window as any).peerCompat.mountVue({ deferCreated: true }))
+  await page.evaluate(async () => {
+    const api = (window as any).peerCompat
+
+    api.unmountVueOnly()
+    api.releaseVueCreated()
+    await Promise.resolve()
+  })
+  expect(await vueState(page)).toMatchObject({
+    isDestroyed: true,
+    hasToolbar: false,
+    created: [],
+    destroyed: [{ isDestroyed: true, sameInstance: true }],
+  })
+  expect(errors).toEqual([])
+})
+
 for (const mode of ['inline', 'class']) {
   test(`${mode} editing, history and saved HTML remain compatible`, async ({ page }) => {
     const result = await page.evaluate(styleMode => {
