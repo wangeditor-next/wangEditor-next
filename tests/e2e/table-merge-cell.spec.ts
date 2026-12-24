@@ -267,8 +267,78 @@ test.describe('table merge cell height regression (#1081)', () => {
     }
   })
 
+  test('keeps selection inside merged cell on 2x3 vertical empty merge so formatting does not affect adjacent cells', async ({ page }) => {
+    await createCleanEditor(page)
+    await page.evaluate(() => {
+      const editor = (window as any).wangEditorExampleBridge.editor
+
+      editor.setHtml([
+        '<table><tbody>',
+        '<tr><td><p>A</p></td><td><p><br></p></td><td><p>C</p></td></tr>',
+        '<tr><td><p>D</p></td><td><p><br></p></td><td><p>F</p></td></tr>',
+        '</tbody></table>',
+      ].join(''))
+      editor.clearHistory()
+    })
+
+    await expect(page.locator('[data-testid="editor-textarea"] table td')).toHaveCount(6)
+    const before = await readMergeMetrics(page)
+
+    await dragSelectCells(page, 0, 1, 1, 1)
+    await clickMergeButton(page)
+    await expect(page.locator('[data-testid="editor-textarea"] table td')).toHaveCount(5)
+
+    const afterMerge = await page.evaluate(() => {
+      const editor = (window as any).wangEditorExampleBridge.editor
+
+      return {
+        selection: editor.selection,
+        undos: editor.history.undos.length,
+      }
+    })
+
+    expect(afterMerge.undos).toBe(1)
+    expect(afterMerge.selection).not.toBeNull()
+    expect(afterMerge.selection.anchor).toEqual(afterMerge.selection.focus)
+    expect(afterMerge.selection.anchor.path.slice(0, 3)).toEqual([0, 0, 1])
+
+    // Subsequent bold + text insertion immediately after merge must only affect the merged cell,
+    // leaving adjacent unselected C and D untouched
+    await page.evaluate(() => {
+      const editor = (window as any).wangEditorExampleBridge.editor
+
+      editor.addMark('bold', true)
+      editor.insertText('X')
+    })
+
+    const afterEdit = await readMergeMetrics(page)
+
+    expect(afterEdit.rows[0][0].texts).toEqual(['A'])
+    expect(afterEdit.rows[0][1].texts).toEqual(['X'])
+    expect(afterEdit.rows[0][2].texts).toEqual(['C'])
+    expect(afterEdit.rows[1][0].texts).toEqual(['D'])
+    expect(afterEdit.rows[1][1].texts).toEqual(['F'])
+    expect(afterEdit.html).toContain('<p><strong>X</strong></p>')
+    expect(afterEdit.html).not.toContain('<strong>C</strong>')
+    expect(afterEdit.html).not.toContain('<strong>D</strong>')
+
+    // Undo text edit + undo merge restores exact 2x3 cells and heights
+    await page.evaluate(() => {
+      const editor = (window as any).wangEditorExampleBridge.editor
+
+      editor.undo()
+      editor.undo()
+    })
+    await expect(page.locator('[data-testid="editor-textarea"] table td')).toHaveCount(6)
+    const undone = await readMergeMetrics(page)
+
+    expect(undone.trHeights).toEqual(before.trHeights)
+    expect(undone.rows[0].map(cell => cell.texts)).toEqual([['A'], [''], ['C']])
+    expect(undone.rows[1].map(cell => cell.texts)).toEqual([['D'], [''], ['F']])
+  })
+
   test('preserves inline void image cell when merged with an empty base cell', async ({ page }) => {
-    const inlineSvgDataUrl = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"></svg>'
+    const inlineSvgDataUrl = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"></svg>')}`
 
     await createCleanEditor(page)
     await page.evaluate(src => {
@@ -279,15 +349,28 @@ test.describe('table merge cell height regression (#1081)', () => {
     }, inlineSvgDataUrl)
 
     await expect(page.locator('[data-testid="editor-textarea"] table td')).toHaveCount(2)
+
+    const before = await readMergeMetrics(page)
+    const beforeImg = page.locator('[data-testid="editor-textarea"] table td').nth(1).locator('img')
+
+    expect(before.rows[0][1].texts).toEqual([''])
+    await expect(beforeImg).toHaveCount(1)
+    await expect(beforeImg).toHaveAttribute('alt', 'cell-img')
+    await expect(beforeImg).toHaveAttribute('src', inlineSvgDataUrl)
+
     await dragSelectCells(page, 0, 0, 0, 1)
     await clickMergeButton(page)
     await expect(page.locator('[data-testid="editor-textarea"] table td')).toHaveCount(1)
 
     const after = await readMergeMetrics(page)
+    const afterImg = page.locator('[data-testid="editor-textarea"] table td img')
 
     expect(after.rows[0][0].childCount).toBe(1)
+    expect(after.rows[0][0].texts).toEqual([''])
     expect(after.undos).toBe(1)
-    await expect(page.locator('[data-testid="editor-textarea"] table td img')).toHaveCount(1)
-    expect(after.html).toContain('cell-img')
+    await expect(afterImg).toHaveCount(1)
+    await expect(afterImg).toHaveAttribute('alt', 'cell-img')
+    await expect(afterImg).toHaveAttribute('src', inlineSvgDataUrl)
+    expect(after.html).toContain('alt="cell-img"')
   })
 })

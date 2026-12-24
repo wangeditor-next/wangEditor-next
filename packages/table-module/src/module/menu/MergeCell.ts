@@ -40,6 +40,21 @@ function isEmptyPlaceholderCell(editor: Editor, cell: Node): boolean {
   )
 }
 
+function hasSelectionEndpointInPath(editor: Editor, path: Path): boolean {
+  const { selection } = editor
+
+  if (!selection) {
+    return false
+  }
+
+  return (
+    Path.isDescendant(selection.anchor.path, path)
+    || Path.isDescendant(selection.focus.path, path)
+    || Path.equals(selection.anchor.path, path)
+    || Path.equals(selection.focus.path, path)
+  )
+}
+
 class MergeCell implements IButtonMenu {
   readonly title = t('tableModule.mergeCell')
 
@@ -189,7 +204,9 @@ class MergeCell implements IButtonMenu {
             continue
           }
 
-          if (!isEmptyPlaceholderCell(editor, Node.get(editor, path))) {
+          const cellNode = Node.get(editor, path)
+
+          if (!isEmptyPlaceholderCell(editor, cellNode)) {
             // 移动单元格内容到基础单元格
             for (const [, childPath] of Node.children(editor, path, { reverse: true })) {
               Transforms.moveNodes(editor, {
@@ -197,6 +214,18 @@ class MergeCell implements IButtonMenu {
                 at: childPath,
               })
               hasMovedContent = true
+            }
+          } else if (hasSelectionEndpointInPath(editor, path)) {
+            // 选区端点落在待删空占位格时，借道 basePath 再移除该占位段，
+            // 确保 merge 与 redo 回放均将选区安全迁入 basePath 而不泄漏至相邻单元格。
+            const placeholderTargetPath = Path.next(lastPath)
+
+            for (const [, childPath] of Node.children(editor, path, { reverse: true })) {
+              Transforms.moveNodes(editor, {
+                to: placeholderTargetPath,
+                at: childPath,
+              })
+              Transforms.removeNodes(editor, { at: placeholderTargetPath })
             }
           }
 
@@ -217,6 +246,12 @@ class MergeCell implements IButtonMenu {
 
       // 为基础单元格设置正确的rowSpan和colSpan属性
       Transforms.setNodes<CellElement>(editor, { rowSpan: finalRowSpan, colSpan: finalColSpan }, { at: basePath })
+
+      // 跳过空占位格搬运时，Slate 删除节点可能将选区端点迁至相邻未选中单元格；
+      // 在同一合批事务内收敛选区回基础合并格，保证单步撤销与后续编辑隔离。
+      if (cellsToDelete.length > 0 && Editor.hasPath(editor, basePath)) {
+        Transforms.select(editor, Editor.end(editor, basePath))
+      }
     })
   }
 }

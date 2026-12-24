@@ -1,4 +1,6 @@
-import { Editor, Node, Transforms } from 'slate'
+import {
+  Editor, Node, Path, Range, Transforms,
+} from 'slate'
 
 import createEditor from '../../../../tests/utils/create-editor'
 import { TableElement } from '../../src/module/custom-types'
@@ -748,5 +750,110 @@ describe('MergeCell empty placeholder handling (Issue #1081)', () => {
     expect((editor.children[0] as TableElement).children.map(r => r.children.length)).toEqual([3, 3, 3, 3])
     expect(editor.history.undos).toHaveLength(0)
     expect(editor.history.redos).toHaveLength(1)
+  })
+
+  test('collapses selection inside base cell after vertical and 2x2 empty merges without leaking into adjacent cells', () => {
+    const mergeMenu = new MergeCell()
+    const splitMenu = new SplitCell()
+
+    // 1. 2x3 populated table: vertical merge of empty middle column [0,0,1] + [0,1,1]
+    const verticalEditor = createEditor({
+      html: [
+        '<table><tbody>',
+        '<tr><td><p>A</p></td><td><p><br></p></td><td><p>C</p></td></tr>',
+        '<tr><td><p>D</p></td><td><p><br></p></td><td><p>F</p></td></tr>',
+        '</tbody></table>',
+      ].join(''),
+    })
+
+    verticalEditor.clearHistory!()
+    selectCellRect(verticalEditor, 0, 1, 1, 1)
+    const selectionBeforeMerge = verticalEditor.selection
+
+    mergeMenu.exec(verticalEditor, '')
+
+    expect(verticalEditor.selection).not.toBeNull()
+    expect(Range.isCollapsed(verticalEditor.selection!)).toBe(true)
+    expect(Path.isDescendant(verticalEditor.selection!.anchor.path, [0, 0, 1])).toBe(true)
+    expect(Path.isDescendant(verticalEditor.selection!.focus.path, [0, 0, 1])).toBe(true)
+    expect(verticalEditor.history.undos).toHaveLength(1)
+
+    // SplitCell is immediately enabled on the merged cell without re-selecting
+    expect(splitMenu.isDisabled(verticalEditor)).toBe(false)
+
+    // Subsequent formatting and typing immediately after merge only affect the merged cell,
+    // never adjacent unselected C, D, or F
+    verticalEditor.addMark('bold', true)
+    verticalEditor.insertText('X')
+
+    const table = verticalEditor.children[0] as TableElement
+    const cellA = table.children[0].children[0]
+    const mergedCell = table.children[0].children[1]
+    const cellC = table.children[0].children[2]
+    const cellD = table.children[1].children[0]
+    const cellF = table.children[1].children[1]
+
+    expect(Node.string(cellA)).toBe('A')
+    expect(Node.string(mergedCell)).toBe('X')
+    expect((mergedCell.children[0] as any).children).toEqual([{ text: 'X', bold: true }])
+    expect(cellC.children).toEqual([{ type: 'paragraph', children: [{ text: 'C' }] }])
+    expect(cellD.children).toEqual([{ type: 'paragraph', children: [{ text: 'D' }] }])
+    expect(cellF.children).toEqual([{ type: 'paragraph', children: [{ text: 'F' }] }])
+
+    // 1b. Pure vertical merge undo/redo restores original 2x3 grid + selection and keeps redo collapsed
+    const undoRedoEditor = createEditor({
+      html: [
+        '<table><tbody>',
+        '<tr><td><p>A</p></td><td><p><br></p></td><td><p>C</p></td></tr>',
+        '<tr><td><p>D</p></td><td><p><br></p></td><td><p>F</p></td></tr>',
+        '</tbody></table>',
+      ].join(''),
+    })
+
+    undoRedoEditor.clearHistory!()
+    selectCellRect(undoRedoEditor, 0, 1, 1, 1)
+    mergeMenu.exec(undoRedoEditor, '')
+    expect(undoRedoEditor.history.undos).toHaveLength(1)
+
+    undoRedoEditor.undo!()
+    expect((undoRedoEditor.children[0] as TableElement).children.map(r => r.children.length)).toEqual([3, 3])
+    expect(undoRedoEditor.selection).toEqual(selectionBeforeMerge)
+
+    undoRedoEditor.redo!()
+    expect(Range.isCollapsed(undoRedoEditor.selection!)).toBe(true)
+    expect(Path.isDescendant(undoRedoEditor.selection!.anchor.path, [0, 0, 1])).toBe(true)
+    expect(Path.isDescendant(undoRedoEditor.selection!.focus.path, [0, 0, 1])).toBe(true)
+
+    // 2. 2x3 populated table: 2x2 empty merge [0,0,0]..[0,1,1] must not leak into C
+    const rectEditor = createEditor({
+      html: [
+        '<table><tbody>',
+        '<tr><td><p><br></p></td><td><p><br></p></td><td><p>C</p></td></tr>',
+        '<tr><td><p><br></p></td><td><p><br></p></td><td><p>F</p></td></tr>',
+        '</tbody></table>',
+      ].join(''),
+    })
+
+    rectEditor.clearHistory!()
+    selectCellRect(rectEditor, 0, 0, 1, 1)
+    mergeMenu.exec(rectEditor, '')
+
+    expect(rectEditor.selection).not.toBeNull()
+    expect(Range.isCollapsed(rectEditor.selection!)).toBe(true)
+    expect(Path.isDescendant(rectEditor.selection!.anchor.path, [0, 0, 0])).toBe(true)
+    expect(Path.isDescendant(rectEditor.selection!.focus.path, [0, 0, 0])).toBe(true)
+    expect(rectEditor.history.undos).toHaveLength(1)
+
+    rectEditor.addMark('bold', true)
+    rectEditor.insertText('Y')
+
+    const rectTable = rectEditor.children[0] as TableElement
+
+    expect(rectTable.children[0].children[1].children).toEqual([
+      { type: 'paragraph', children: [{ text: 'C' }] },
+    ])
+    expect(rectTable.children[1].children[0].children).toEqual([
+      { type: 'paragraph', children: [{ text: 'F' }] },
+    ])
   })
 })
