@@ -21,6 +21,7 @@ import {
   isSupportedTableCellBlock,
   isTableCellInlineChild,
   normalizeTableCellChildren,
+  normalizeTableCellChildrenWithLocations,
   normalizeTableContent,
 } from './helpers'
 import { insertInlineCellHtml } from './inline-paste'
@@ -580,7 +581,39 @@ function withTable<T extends IDomEditor>(editor: T): T {
         }
 
         if (node.children.some(child => isTableCellInlineChild(newEditor, child))) {
-          const normalized = normalizeTableCellChildren(newEditor, node.children)
+          const { children: normalized, locations } = normalizeTableCellChildrenWithLocations(
+            newEditor,
+            node.children
+          )
+          const { selection } = newEditor
+          let restoredSelection: { anchor: Point; focus: Point } | null = null
+
+          if (
+            selection != null &&
+            Path.isAncestor(path, selection.anchor.path) &&
+            Path.isAncestor(path, selection.focus.path)
+          ) {
+            const mapPoint = (point: Point) => {
+              const relativePath = point.path.slice(path.length)
+              const location = locations[relativePath[0]]
+
+              if (location == null) { return null }
+              return {
+                path: path.concat(
+                  location.topIndex,
+                  ...location.innerPath,
+                  ...relativePath.slice(1)
+                ),
+                offset: point.offset,
+              }
+            }
+            const anchor = mapPoint(selection.anchor)
+            const focus = mapPoint(selection.focus)
+
+            if (anchor != null && focus != null) {
+              restoredSelection = { anchor, focus }
+            }
+          }
 
           Editor.withoutNormalizing(newEditor, () => {
             for (let i = node.children.length - 1; i >= 0; i -= 1) {
@@ -588,6 +621,10 @@ function withTable<T extends IDomEditor>(editor: T): T {
             }
             Transforms.insertNodes(newEditor, normalized, { at: path.concat(0) })
           })
+
+          if (restoredSelection != null) {
+            Transforms.select(newEditor, restoredSelection)
+          }
           return
         }
       }

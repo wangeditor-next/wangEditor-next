@@ -35,67 +35,88 @@ export function isTableCellInlineChild(editor: IDomEditor, child: Descendant): b
   return Text.isText(child) || (SlateElement.isElement(child) && editor.isInline(child))
 }
 
-function normalizeInlineParagraphChildren(
-  editor: IDomEditor,
-  children: Descendant[]
-): Descendant[] {
-  const normalized: Descendant[] = []
-
-  children.forEach(child => {
-    if (SlateElement.isElement(child) && editor.isInline(child)) {
-      const previous = normalized[normalized.length - 1]
-
-      // Slate requires inline nodes to be surrounded by text nodes.
-      if (previous == null || !Text.isText(previous)) {
-        normalized.push({ text: '' })
-      }
-      normalized.push(child)
-      return
-    }
-
-    normalized.push(Text.isText(child) ? { ...child } : child)
-  })
-
-  const last = normalized[normalized.length - 1]
-
-  if (last != null && SlateElement.isElement(last) && editor.isInline(last)) {
-    normalized.push({ text: '' })
-  }
-
-  return normalized
+export interface TableCellChildLocation {
+  topIndex: number
+  innerPath: number[]
 }
 
-export function normalizeTableCellChildren(
+export interface NormalizedTableCellChildren {
+  children: Descendant[]
+  locations: Array<TableCellChildLocation | undefined>
+}
+
+export function normalizeTableCellChildrenWithLocations(
   editor: IDomEditor,
   children: Descendant[]
-): Descendant[] {
+): NormalizedTableCellChildren {
   const normalized: Descendant[] = []
-  let inlineRun: Descendant[] = []
+  const locations: Array<TableCellChildLocation | undefined> = []
+  let inlineRun: Array<{ child: Descendant; oldIndex: number }> = []
 
   const flushInlineRun = () => {
     if (inlineRun.length === 0) {
       return
     }
 
-    normalized.push({
-      type: 'paragraph',
-      children: normalizeInlineParagraphChildren(editor, inlineRun),
+    const paragraphChildren: Descendant[] = []
+    const innerIndices = new Map<number, number>()
+
+    inlineRun.forEach(({ child, oldIndex }) => {
+      if (SlateElement.isElement(child) && editor.isInline(child)) {
+        const previous = paragraphChildren[paragraphChildren.length - 1]
+
+        // Slate requires inline nodes to be surrounded by text nodes.
+        if (previous == null || !Text.isText(previous)) {
+          paragraphChildren.push({ text: '' })
+        }
+        innerIndices.set(oldIndex, paragraphChildren.length)
+        paragraphChildren.push(child)
+        return
+      }
+
+      innerIndices.set(oldIndex, paragraphChildren.length)
+      paragraphChildren.push(Text.isText(child) ? { ...child } : child)
+    })
+
+    const last = paragraphChildren[paragraphChildren.length - 1]
+
+    if (last != null && SlateElement.isElement(last) && editor.isInline(last)) {
+      paragraphChildren.push({ text: '' })
+    }
+
+    const topIndex = normalized.length
+
+    normalized.push({ type: 'paragraph', children: paragraphChildren })
+    inlineRun.forEach(({ oldIndex }) => {
+      locations[oldIndex] = { topIndex, innerPath: [innerIndices.get(oldIndex) || 0] }
     })
     inlineRun = []
   }
 
-  children.forEach(child => {
+  children.forEach((child, oldIndex) => {
     if (isTableCellInlineChild(editor, child)) {
-      inlineRun.push(child)
+      inlineRun.push({ child, oldIndex })
       return
     }
 
     flushInlineRun()
+    locations[oldIndex] = { topIndex: normalized.length, innerPath: [] }
     normalized.push(child)
   })
   flushInlineRun()
 
-  return normalized.length > 0 ? normalized : createEmptyTableCell().children
+  if (normalized.length === 0) {
+    return { children: createEmptyTableCell().children, locations: [] }
+  }
+
+  return { children: normalized, locations }
+}
+
+export function normalizeTableCellChildren(
+  editor: IDomEditor,
+  children: Descendant[]
+): Descendant[] {
+  return normalizeTableCellChildrenWithLocations(editor, children).children
 }
 
 function hasSupportedInlineChildren(editor: IDomEditor, node: SlateElement): boolean {
