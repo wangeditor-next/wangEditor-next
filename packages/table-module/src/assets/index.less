@@ -230,18 +230,22 @@
 .w-e-modal {
   .w-e-table-property-modal {
     min-width: 310px;
+    padding-top: 16px;
+    padding-bottom: 15px;
 
     .babel-container {
       display: flex;
       align-items: center;
       margin-bottom: 10px;
 
-      > span {
+      span {
         margin-bottom: 0;
       }
     }
 
     .w-e-table-property-label {
+      display: inline-flex;
+      align-items: center;
       flex: 0 0 82px;
       min-height: 32px;
       color: @toolbar-color;
@@ -267,6 +271,8 @@
 
     .w-e-table-property-select-trigger {
       position: relative;
+      display: flex;
+      align-items: center;
       width: 100%;
       height: 32px;
       padding: 4px 24px 4px 8px;
@@ -292,6 +298,8 @@
 
     .w-e-table-property-select-value {
       display: block;
+      flex: 1;
+      min-width: 0;
       overflow: hidden;
       line-height: 20px;
       text-overflow: ellipsis;
@@ -372,6 +380,7 @@
       display: inline-flex;
       overflow: hidden;
       width: fit-content;
+      height: 32px;
       border: 1px solid @modal-button-border-color;
       border-radius: 4px;
     }
@@ -391,7 +400,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      height: 32px;
+      height: 30px;
       padding: 0;
       border: 0;
       border-right: 1px solid @modal-button-border-color;
@@ -421,13 +430,15 @@
       }
     }
 
-    .w-e-table-property-align-button {
-      width: 36px;
-    }
-
     .w-e-table-property-segment-button {
       min-width: 48px;
       padding: 0 10px;
+    }
+
+    .w-e-table-property-align-button {
+      width: 36px;
+      min-width: 36px;
+      padding: 0;
     }
 
     .color-group {
