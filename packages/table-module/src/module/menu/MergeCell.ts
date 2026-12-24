@@ -1,6 +1,8 @@
-import { IButtonMenu, IDomEditor, t } from '@wangeditor-next/core'
 import {
-  Editor, Node, Path, Transforms,
+  DomEditor, IButtonMenu, IDomEditor, t,
+} from '@wangeditor-next/core'
+import {
+  Editor, Element as SlateElement, Node, Path, Text, Transforms,
 } from 'slate'
 
 import { MERGE_CELL_SVG } from '../../constants/svg'
@@ -9,6 +11,34 @@ import {
 } from '../../utils'
 import { TableCursor } from '../table-cursor'
 import { EDITOR_TO_SELECTION } from '../weak-maps'
+
+function isEmptyPlaceholderCell(editor: Editor, cell: Node): boolean {
+  if (!SlateElement.isElement(cell) || cell.children.length !== 1) {
+    return false
+  }
+
+  const [onlyChild] = cell.children
+
+  if (
+    !SlateElement.isElement(onlyChild)
+    || DomEditor.getNodeType(onlyChild) !== 'paragraph'
+    || editor.isInline(onlyChild)
+    || editor.isVoid(onlyChild)
+  ) {
+    return false
+  }
+
+  return (
+    onlyChild.children.length > 0
+    && onlyChild.children.every(child => {
+      if (SlateElement.isElement(child)) {
+        return false
+      }
+
+      return Text.isText(child) && child.text === ''
+    })
+  )
+}
 
 class MergeCell implements IButtonMenu {
   readonly title = t('tableModule.mergeCell')
@@ -84,6 +114,9 @@ class MergeCell implements IButtonMenu {
     const [[, lastPath]] = Node.children(editor, basePath, { reverse: true })
 
     Editor.withoutNormalizing(editor, () => {
+      const baseCellIsEmptyPlaceholder = isEmptyPlaceholderCell(editor, Node.get(editor, basePath))
+      let hasMovedContent = false
+
       // 收集所有真实的单元格（避免重复计算虚拟位置）
       const realCells = new Map<string, { path: Path; x: number; y: number; element: CellElement }>()
       const cellsToDelete: Path[] = []
@@ -156,18 +189,29 @@ class MergeCell implements IButtonMenu {
             continue
           }
 
-          // 移动单元格内容到基础单元格
-          for (const [, childPath] of Node.children(editor, path, { reverse: true })) {
-            Transforms.moveNodes(editor, {
-              to: Path.next(lastPath),
-              at: childPath,
-            })
+          if (!isEmptyPlaceholderCell(editor, Node.get(editor, path))) {
+            // 移动单元格内容到基础单元格
+            for (const [, childPath] of Node.children(editor, path, { reverse: true })) {
+              Transforms.moveNodes(editor, {
+                to: Path.next(lastPath),
+                at: childPath,
+              })
+              hasMovedContent = true
+            }
           }
 
           // 删除单元格
           Transforms.removeNodes(editor, { at: path })
         } catch (error) {
           // 静默处理删除失败的情况
+        }
+      }
+
+      if (baseCellIsEmptyPlaceholder && hasMovedContent && Editor.hasPath(editor, lastPath)) {
+        const updatedBaseCell = Node.get(editor, basePath)
+
+        if (SlateElement.isElement(updatedBaseCell) && updatedBaseCell.children.length > 1) {
+          Transforms.removeNodes(editor, { at: lastPath })
         }
       }
 
