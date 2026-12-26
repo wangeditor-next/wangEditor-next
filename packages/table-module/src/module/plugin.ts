@@ -588,30 +588,35 @@ function withTable<T extends IDomEditor>(editor: T): T {
           const { selection } = newEditor
           let restoredSelection: { anchor: Point; focus: Point } | null = null
 
-          if (
-            selection != null &&
-            Path.isAncestor(path, selection.anchor.path) &&
-            Path.isAncestor(path, selection.focus.path)
-          ) {
-            const mapPoint = (point: Point) => {
-              const relativePath = point.path.slice(path.length)
-              const location = locations[relativePath[0]]
+          if (selection != null) {
+            const anchorInCell = Path.isAncestor(path, selection.anchor.path)
+            const focusInCell = Path.isAncestor(path, selection.focus.path)
 
-              if (location == null) { return null }
-              return {
-                path: path.concat(
-                  location.topIndex,
-                  ...location.innerPath,
-                  ...relativePath.slice(1)
-                ),
-                offset: point.offset,
+            if (anchorInCell || focusInCell) {
+              const mapPoint = (point: Point, inCell: boolean): Point | null => {
+                if (!inCell) {
+                  return { path: [...point.path], offset: point.offset }
+                }
+
+                const relativePath = point.path.slice(path.length)
+                const location = locations[relativePath[0]]
+
+                if (location == null) { return null }
+                return {
+                  path: path.concat(
+                    location.topIndex,
+                    ...location.innerPath,
+                    ...relativePath.slice(1)
+                  ),
+                  offset: point.offset,
+                }
               }
-            }
-            const anchor = mapPoint(selection.anchor)
-            const focus = mapPoint(selection.focus)
+              const anchor = mapPoint(selection.anchor, anchorInCell)
+              const focus = mapPoint(selection.focus, focusInCell)
 
-            if (anchor != null && focus != null) {
-              restoredSelection = { anchor, focus }
+              if (anchor != null && focus != null) {
+                restoredSelection = { anchor, focus }
+              }
             }
           }
 
@@ -620,11 +625,10 @@ function withTable<T extends IDomEditor>(editor: T): T {
               Transforms.removeNodes(newEditor, { at: path.concat(i) })
             }
             Transforms.insertNodes(newEditor, normalized, { at: path.concat(0) })
+            if (restoredSelection != null) {
+              Transforms.select(newEditor, restoredSelection)
+            }
           })
-
-          if (restoredSelection != null) {
-            Transforms.select(newEditor, restoredSelection)
-          }
           return
         }
       }

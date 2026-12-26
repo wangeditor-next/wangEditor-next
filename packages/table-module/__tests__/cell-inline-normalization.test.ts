@@ -1,4 +1,4 @@
-import { Editor, Element, Node, Transforms } from 'slate'
+import { Editor, Element, Node, Range, Transforms } from 'slate'
 
 import createEditor from '../../../tests/utils/create-editor'
 import flushPromises from '../../../tests/utils/flush-promises'
@@ -35,6 +35,37 @@ function createTableEditor() {
         scrollWidth: 200,
         height: 40,
       },
+    ],
+  })
+}
+
+function createTableWithSurroundingParagraphsEditor() {
+  return createEditor({
+    content: [
+      { type: 'paragraph', children: [{ text: 'Before' }] },
+      {
+        type: 'table',
+        width: 'auto',
+        children: [
+          {
+            type: 'table-row',
+            children: [
+              {
+                type: 'table-cell',
+                children: [{ type: 'paragraph', children: [{ text: 'Alpha' }] }],
+              },
+              {
+                type: 'table-cell',
+                children: [{ type: 'paragraph', children: [{ text: 'Beta' }] }],
+              },
+            ],
+          },
+        ],
+        columnWidths: [100, 100],
+        scrollWidth: 200,
+        height: 40,
+      },
+      { type: 'paragraph', children: [{ text: 'After' }] },
     ],
   })
 }
@@ -261,5 +292,172 @@ describe('table cell inline normalization and single-cell fragment paste', () =>
 
     source.destroy()
     target.destroy()
+  })
+
+  it('preserves forward and backward cross-cell selections when normalizing bare inline or text nodes', async () => {
+    const forwardEditor = createTableWithSurroundingParagraphsEditor()
+
+    await flushPromises()
+    Transforms.select(forwardEditor, {
+      anchor: { path: [1, 0, 0, 0, 0], offset: 2 },
+      focus: { path: [1, 0, 1, 0, 0], offset: 3 },
+    })
+    Transforms.insertNodes(forwardEditor, ATTACHMENT_NODE as any, { at: [1, 0, 0, 0] })
+    await flushPromises()
+
+    expect(forwardEditor.selection).toEqual({
+      anchor: { path: [1, 0, 0, 1, 0], offset: 2 },
+      focus: { path: [1, 0, 1, 0, 0], offset: 3 },
+    })
+    expect(Range.isForward(forwardEditor.selection!)).toBe(true)
+    expect((forwardEditor.children[1] as any).children[0].children[0].children).toHaveLength(2)
+    forwardEditor.destroy()
+
+    const backwardEditor = createTableWithSurroundingParagraphsEditor()
+
+    await flushPromises()
+    Transforms.select(backwardEditor, {
+      anchor: { path: [1, 0, 1, 0, 0], offset: 3 },
+      focus: { path: [1, 0, 0, 0, 0], offset: 2 },
+    })
+    Transforms.insertNodes(backwardEditor, ATTACHMENT_NODE as any, { at: [1, 0, 0, 0] })
+    await flushPromises()
+
+    expect(backwardEditor.selection).toEqual({
+      anchor: { path: [1, 0, 1, 0, 0], offset: 3 },
+      focus: { path: [1, 0, 0, 1, 0], offset: 2 },
+    })
+    expect(Range.isBackward(backwardEditor.selection!)).toBe(true)
+    backwardEditor.destroy()
+
+    // Endpoint directly on a bare text child that gets wrapped into a paragraph
+    const bareForwardEditor = createTableWithSurroundingParagraphsEditor()
+
+    await flushPromises()
+    Editor.withoutNormalizing(bareForwardEditor, () => {
+      Transforms.insertNodes(bareForwardEditor, { text: 'Bare' } as any, { at: [1, 0, 0, 0] })
+      Transforms.select(bareForwardEditor, {
+        anchor: { path: [1, 0, 0, 0], offset: 2 },
+        focus: { path: [1, 0, 1, 0, 0], offset: 1 },
+      })
+    })
+    await flushPromises()
+
+    expect(bareForwardEditor.selection).toEqual({
+      anchor: { path: [1, 0, 0, 0, 0], offset: 2 },
+      focus: { path: [1, 0, 1, 0, 0], offset: 1 },
+    })
+    expect(Range.isForward(bareForwardEditor.selection!)).toBe(true)
+    bareForwardEditor.destroy()
+
+    const bareBackwardEditor = createTableWithSurroundingParagraphsEditor()
+
+    await flushPromises()
+    Editor.withoutNormalizing(bareBackwardEditor, () => {
+      Transforms.insertNodes(bareBackwardEditor, { text: 'Bare' } as any, { at: [1, 0, 0, 0] })
+      Transforms.select(bareBackwardEditor, {
+        anchor: { path: [1, 0, 1, 0, 0], offset: 1 },
+        focus: { path: [1, 0, 0, 0], offset: 2 },
+      })
+    })
+    await flushPromises()
+
+    expect(bareBackwardEditor.selection).toEqual({
+      anchor: { path: [1, 0, 1, 0, 0], offset: 1 },
+      focus: { path: [1, 0, 0, 0, 0], offset: 2 },
+    })
+    expect(Range.isBackward(bareBackwardEditor.selection!)).toBe(true)
+    bareBackwardEditor.destroy()
+  })
+
+  it('preserves forward and backward cross-table-boundary selections when normalizing a table cell', async () => {
+    // Forward: outside-before paragraph -> inside cell
+    const beforeForwardEditor = createTableWithSurroundingParagraphsEditor()
+
+    await flushPromises()
+    Transforms.select(beforeForwardEditor, {
+      anchor: { path: [0, 0], offset: 2 },
+      focus: { path: [1, 0, 0, 0, 0], offset: 3 },
+    })
+    Transforms.insertNodes(beforeForwardEditor, { text: 'Lead' } as any, { at: [1, 0, 0, 0] })
+    await flushPromises()
+
+    expect(beforeForwardEditor.selection).toEqual({
+      anchor: { path: [0, 0], offset: 2 },
+      focus: { path: [1, 0, 0, 1, 0], offset: 3 },
+    })
+    expect(Range.isForward(beforeForwardEditor.selection!)).toBe(true)
+    beforeForwardEditor.destroy()
+
+    // Backward: inside cell -> outside-before paragraph
+    const beforeBackwardEditor = createTableWithSurroundingParagraphsEditor()
+
+    await flushPromises()
+    Transforms.select(beforeBackwardEditor, {
+      anchor: { path: [1, 0, 0, 0, 0], offset: 3 },
+      focus: { path: [0, 0], offset: 2 },
+    })
+    Transforms.insertNodes(beforeBackwardEditor, { text: 'Lead' } as any, { at: [1, 0, 0, 0] })
+    await flushPromises()
+
+    expect(beforeBackwardEditor.selection).toEqual({
+      anchor: { path: [1, 0, 0, 1, 0], offset: 3 },
+      focus: { path: [0, 0], offset: 2 },
+    })
+    expect(Range.isBackward(beforeBackwardEditor.selection!)).toBe(true)
+    beforeBackwardEditor.destroy()
+
+    // Forward: inside cell -> outside-after paragraph
+    const afterForwardEditor = createTableWithSurroundingParagraphsEditor()
+
+    await flushPromises()
+    Transforms.select(afterForwardEditor, {
+      anchor: { path: [1, 0, 0, 0, 0], offset: 1 },
+      focus: { path: [2, 0], offset: 3 },
+    })
+    Transforms.insertNodes(afterForwardEditor, ATTACHMENT_NODE as any, { at: [1, 0, 0, 0] })
+    await flushPromises()
+
+    expect(afterForwardEditor.selection).toEqual({
+      anchor: { path: [1, 0, 0, 1, 0], offset: 1 },
+      focus: { path: [2, 0], offset: 3 },
+    })
+    expect(Range.isForward(afterForwardEditor.selection!)).toBe(true)
+    afterForwardEditor.destroy()
+
+    // Backward: outside-after paragraph -> inside cell
+    const afterBackwardEditor = createTableWithSurroundingParagraphsEditor()
+
+    await flushPromises()
+    Transforms.select(afterBackwardEditor, {
+      anchor: { path: [2, 0], offset: 3 },
+      focus: { path: [1, 0, 0, 0, 0], offset: 1 },
+    })
+    Transforms.insertNodes(afterBackwardEditor, ATTACHMENT_NODE as any, { at: [1, 0, 0, 0] })
+    await flushPromises()
+
+    expect(afterBackwardEditor.selection).toEqual({
+      anchor: { path: [2, 0], offset: 3 },
+      focus: { path: [1, 0, 0, 1, 0], offset: 1 },
+    })
+    expect(Range.isBackward(afterBackwardEditor.selection!)).toBe(true)
+    afterBackwardEditor.destroy()
+
+    // Selection completely outside the table remains untouched
+    const outsideEditor = createTableWithSurroundingParagraphsEditor()
+
+    await flushPromises()
+    Transforms.select(outsideEditor, {
+      anchor: { path: [0, 0], offset: 1 },
+      focus: { path: [0, 0], offset: 4 },
+    })
+    Transforms.insertNodes(outsideEditor, ATTACHMENT_NODE as any, { at: [1, 0, 0, 0] })
+    await flushPromises()
+
+    expect(outsideEditor.selection).toEqual({
+      anchor: { path: [0, 0], offset: 1 },
+      focus: { path: [0, 0], offset: 4 },
+    })
+    outsideEditor.destroy()
   })
 })
