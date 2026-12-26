@@ -135,7 +135,7 @@ function parseCellHtml(
     children = [{ text: $elem.text().replace(/\s+/gm, ' ') }]
   }
 
-  children = normalizeTableCellChildren(children)
+  children = normalizeTableCellChildren(editor, children)
 
   const colSpan = parseInt($elem.attr('colSpan') || '1', 10)
   const rowSpan = parseInt($elem.attr('rowSpan') || '1', 10)
