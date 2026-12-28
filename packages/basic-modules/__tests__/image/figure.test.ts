@@ -228,3 +228,95 @@ it('keeps links, adjacent equivalent marks and a leading caption editable', () =
   editor.insertText('X')
   expect(editor.getHtml()).toContain('<p><strong>No</strong></p><figure><figcaption><strong>Xrth')
 })
+
+const mapFigure = `<figure>${img}<figcaption>Map</figcaption></figure>`
+const shortFigure = mapFigure.replace('Map', 'X')
+const longFigure = mapFigure.replace('Map', 'TOOLONG')
+
+describe.each(['inline', 'class'] as const)('figure boundaries in %s mode', textStyleMode => {
+  it('preserves a single linked image with surrounding whitespace and inline separators', () => {
+    const input = `<figure>\n<a href="/map"> ${img} </a><b>a</b> <i>b</i>\n${caption}</figure>`
+    const editor = createEditor({ config: { textStyleMode } })
+
+    editor.setHtml(input)
+    expect(editor.getElemsByType('image')).toMatchObject([{ href: '/map', src, width: '24' }])
+    expect(Node.string(Node.get(editor, [0, 0]))).toBe('a b')
+    const output = editor.getHtml()
+
+    expect(output).toContain('<strong>a</strong> <em>b</em>')
+    editor.setHtml(output)
+    expect(editor.getHtml()).toBe(output)
+    editor.clear()
+    editor.select(Editor.start(editor, []))
+    editor.dangerouslyInsertHtml(input)
+    expect(editor.getHtml()).toBe(output)
+  })
+
+  it('rejects an oversized figure without changing the selection and accepts an exact fit', () => {
+    const editor = createEditor({ html: '<p>ABC</p>', config: { maxLength: 3, textStyleMode } })
+    const selection = { anchor: { path: [0, 0], offset: 2 }, focus: { path: [0, 0], offset: 1 } }
+
+    editor.select(selection)
+    editor.insertFragment(createEditor({ html: longFigure }).children)
+    expect(editor.getHtml()).toBe('<p>ABC</p>')
+    expect(editor.selection).toEqual(selection)
+    editor.insertFragment(createEditor({ html: shortFigure }).children)
+    expect(editor.children.map(Node.string)).toEqual(['A', 'X', 'C'])
+    const output = editor.getHtml()
+
+    editor.undo?.()
+    expect(editor.getHtml()).toBe('<p>ABC</p>')
+    editor.setHtml(output)
+    expect(editor.getHtml()).toBe(output)
+  })
+
+  it('replaces only the selected caption text and inserts a sibling in one undo step', () => {
+    const editor = createEditor({ html: mapFigure, config: { maxLength: 5, textStyleMode } })
+    const original = editor.getHtml()
+    const selection = {
+      anchor: { path: [0, 1, 0], offset: 1 },
+      focus: { path: [0, 1, 0], offset: 2 },
+    }
+
+    editor.select(selection)
+    editor.insertFragment(createEditor({ html: longFigure }).children)
+    expect(editor.selection).toEqual(selection)
+    editor.insertFragment(createEditor({ html: mapFigure }).children)
+    expect(editor.getHtml()).toBe(original.replace('Map', 'Mp') + original)
+    editor.undo?.()
+    expect(editor.getHtml()).toBe(original)
+  })
+
+  it('keeps a fitting whole figure prefix and reloads adjacent figures as siblings', () => {
+    const editor = createEditor({ html: mapFigure, config: { maxLength: 4, textStyleMode } })
+    const original = editor.getHtml()
+
+    editor.select(Editor.end(editor, [0, 1]))
+    editor.insertFragment(createEditor({ html: shortFigure + longFigure }).children)
+    expect(editor.getHtml()).toBe(original + original.replace('Map', 'X'))
+    const output = editor.getHtml()
+
+    editor.setHtml(output)
+    expect(editor.getHtml()).toBe(output)
+    expect(editor.children).toHaveLength(2)
+  })
+})
+
+it.each([
+  ['<h1>AB</h1>', '<h1>A</h1>', '<h1>B</h1>'],
+  ['<blockquote>AB</blockquote>', '<blockquote>A</blockquote>', '<blockquote>B</blockquote>'],
+  ['<ul><li>AB</li></ul>', '<ul><li>A</li></ul>', '<ul><li>B</li></ul>'],
+  ['<p>AX</p><p>YB</p>', '<p>A</p>', '<p>B</p>'],
+])('preserves figure edges when replacing text in %s', (input, left, right) => {
+  const editor = createEditor({ html: input })
+  const source = createEditor({ html: mapFigure })
+
+  editor.select({
+    anchor: { path: [0, 0], offset: 1 },
+    focus: { path: [editor.children.length - 1, 0], offset: 1 },
+  })
+  editor.insertFragment(source.children)
+  expect(editor.getHtml()).toBe(left + source.getHtml() + right)
+  editor.undo?.()
+  expect(editor.getHtml()).toBe(input)
+})

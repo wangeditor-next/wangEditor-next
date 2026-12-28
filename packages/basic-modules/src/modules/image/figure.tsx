@@ -69,12 +69,13 @@ function withInlineAnchors(children: Descendant[], editor: IDomEditor) {
 // Native linked images may lack the editor's data-href attribute. Keep
 // the parsed image (including plugin fields) and its normalized link.
 function unwrapImageLink(child: Descendant): Descendant {
-  if (!Element.isElement(child) || child.type !== 'link' || child.children.length !== 1) {
+  if (!Element.isElement(child) || child.type !== 'link') {
     return child
   }
-  const [media] = child.children
+  const content = child.children.filter(node => !Text.isText(node) || node.text.trim())
+  const [media] = content
 
-  if (!Element.isElement(media) || media.type !== 'image') {
+  if (content.length !== 1 || !Element.isElement(media) || media.type !== 'image') {
     return child
   }
   return { ...(media as ImageElement), href: 'url' in child ? child.url : '' }
@@ -91,19 +92,27 @@ export function isImageParagraph(node: Descendant) {
 function parseFigure(elem: DOMElement, children: Descendant[], editor: IDomEditor): Element {
   const body: Element[] = []
   let line: Descendant[] = []
+  let separator = false
 
   function flushLine() {
     if (line.length) {
       body.push({ type: 'paragraph', children: withInlineAnchors(line, editor) })
       line = []
+      separator = false
     }
   }
 
   for (const child of children) {
     if (Text.isText(child) && !child.text.trim()) {
+      // Ignore indentation around blocks, but keep words on the same line separate.
+      separator = line.length > 0
       continue
     }
     if (Text.isText(child) || editor.isInline(child)) {
+      if (separator) {
+        line.push({ text: ' ' })
+        separator = false
+      }
       line.push(unwrapImageLink(child))
       continue
     }

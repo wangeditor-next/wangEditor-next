@@ -4,7 +4,15 @@
  */
 
 import { DomEditor, IDomEditor } from '@wangeditor-next/core'
-import { Editor, Element, Node, Path, Range, Transforms } from 'slate'
+import {
+  Editor,
+  Element,
+  insertFragment as insertSlateFragment,
+  Node,
+  Path,
+  Range,
+  Transforms,
+} from 'slate'
 
 import { isImageParagraph } from './figure'
 
@@ -12,6 +20,31 @@ function isFigure(node: Node) {
   return (
     Element.isElement(node) && node.type === 'media-figure' && node.children.some(isImageParagraph)
   )
+}
+
+// Only the real payload counts. An empty padding node must never delete a
+// selection before we know whether the first block will fit.
+function fittingBlocks(editor: IDomEditor, fragment: Node[]) {
+  let left = DomEditor.getLeftLengthOfMaxLength(editor)
+
+  if (left === Infinity) {
+    return fragment.slice()
+  }
+  left += editor.getSelectionText().replace(/[\r\n]/g, '').length
+  const blocks: Node[] = []
+
+  for (const node of fragment) {
+    left -= Node.string(node).replace(/[\r\n]/g, '').length
+    if (left < 0) {
+      break
+    }
+    blocks.push(node)
+  }
+  return blocks
+}
+
+function isTextBlock(editor: IDomEditor, node: Node) {
+  return Element.isElement(node) && !editor.isVoid(node) && Editor.hasInlines(editor, node)
 }
 
 // Slate merges the nearest text blocks on deletion. Across two figures this
@@ -70,39 +103,53 @@ function withImage<T extends IDomEditor>(editor: T): T {
   // into text. Keep complete figures intact, but let caption-only copies merge.
   newEditor.insertFragment = (fragment, options) => {
     const { selection } = editor
-    const startsWithFigure = isFigure(fragment[0])
-    const endsWithFigure = isFigure(fragment[fragment.length - 1])
 
-    if (!selection || options?.at || (!startsWithFigure && !endsWithFigure)) {
+    if (!selection || options?.at || !fragment.some(isFigure)) {
       return insertFragment(fragment, options)
     }
 
     const [start, end] = Range.edges(selection)
     const path = [start.path[0]]
+    const endPath = [end.path[0]]
     const target = editor.children[path[0]]
+    const inFigure =
+      isFigure(target) &&
+      (Range.isCollapsed(selection) ||
+        (start.path[0] === end.path[0] &&
+          start.path[1] === end.path[1] &&
+          DomEditor.checkNodeType(Node.get(editor, start.path.slice(0, 2)), 'figure-caption')))
 
-    if (isFigure(target) && Range.isCollapsed(selection)) {
-      // A second figure belongs next to this one, never inside its caption.
-      const left = DomEditor.getLeftLengthOfMaxLength(editor)
-
-      if (left <= 0 || left < DomEditor.getNodesStr(fragment).length) {
-        return
-      }
-      return Transforms.insertNodes(editor, fragment, { at: Path.next(path), select: true })
+    if (
+      !inFigure &&
+      !(isTextBlock(editor, target) && isTextBlock(editor, editor.children[end.path[0]]))
+    ) {
+      return insertFragment(fragment, options)
     }
-    if (DomEditor.checkNodeType(target, 'paragraph') && end.path[0] === path[0]) {
-      // Empty text at either edge merges with the surrounding paragraph.
-      const blocks = [...fragment]
 
-      if (startsWithFigure && !Editor.isStart(editor, start, path)) {
-        blocks.unshift({ text: '' })
-      }
-      if (endsWithFigure && !Editor.isEnd(editor, end, path)) {
-        blocks.push({ text: '' })
-      }
-      return insertFragment(blocks, options)
+    const blocks = fittingBlocks(editor, fragment)
+
+    if (!blocks.length) {
+      return
     }
-    return insertFragment(fragment, options)
+    if (inFigure) {
+      // Never merge a complete image into the selected caption.
+      if (Range.isExpanded(selection)) {
+        Transforms.delete(editor)
+      }
+      return Transforms.insertNodes(editor, blocks, { at: Path.next(path), select: true })
+    }
+
+    if (isFigure(blocks[0]) && !Editor.isStart(editor, start, path)) {
+      blocks.unshift({ text: '' })
+    }
+    if (isFigure(blocks[blocks.length - 1]) && !Editor.isEnd(editor, end, endPath)) {
+      blocks.push({ text: '' })
+    }
+    // The maxLength wrapper inserts trailing blocks one at a time, which can
+    // nest them inside a figure. Insert the validated fragment in one pass.
+    return editor.getConfig().maxLength
+      ? insertSlateFragment(editor, blocks, options)
+      : insertFragment(blocks, options)
   }
 
   newEditor.normalizeNode = ([node, path]) => {
