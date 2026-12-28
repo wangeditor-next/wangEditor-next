@@ -3,7 +3,7 @@
  * @author cycleccc
  */
 
-import { IDomEditor, SlateDescendant } from '@wangeditor-next/editor'
+import { DomEditor, IDomEditor, SlateDescendant } from '@wangeditor-next/editor'
 
 import $, { Dom7Array, DOMElement, getStyleValue } from '../utils/dom'
 import { normalizeImageLoading } from '../utils/loading'
@@ -30,15 +30,13 @@ function getFloatValue($elem: Dom7Array): string {
 
 function parseHtml(elem: DOMElement, _children: SlateDescendant[], _editor: IDomEditor): ImageElement {
   const $elem = $(elem)
-  let href = $elem.attr('data-href') || ''
+  const href = DomEditor.getImageHref($elem.attr('data-href') || '', true)
   const widthAttr = $elem.attr('width') || ''
   const heightAttr = $elem.attr('height') || ''
   const styleWidth = getStyleValue($elem, 'width') || $elem.attr('data-w-e-style-width') || widthAttr
   const styleHeight = getStyleValue($elem, 'height') || $elem.attr('data-w-e-style-height') || heightAttr
   const styleFloat = getFloatValue($elem)
   const loading = normalizeImageLoading($elem.attr('loading'))
-
-  href = decodeURIComponent(href) // 兼容 V4
 
   return {
     type: 'image',

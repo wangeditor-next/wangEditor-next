@@ -37,6 +37,7 @@ export function genEditorConfig(userConfig: Partial<IEditorConfig> = {}): IEdito
     decorate: () => [],
     maxLength: 0, // 默认不限制
     imageResize: {},
+    imageFigureExport: 'figure',
     MENU_CONF: newMenuConf,
     hoverbarKeys: {
       // 'link': { menuKeys: ['editLink', 'unLink', 'viewLink'] },

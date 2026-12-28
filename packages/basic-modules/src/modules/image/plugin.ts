@@ -25,7 +25,13 @@ function isFigure(node: Node) {
 // Only the real payload counts. An empty padding node must never delete a
 // selection before we know whether the first block will fit.
 function fittingBlocks(editor: IDomEditor, fragment: Node[]) {
+  const { selection, children } = editor
   let left = DomEditor.getLeftLengthOfMaxLength(editor)
+
+  // onMaxLength can synchronously move the selection or replace the document.
+  if (editor.selection !== selection || editor.children !== children) {
+    return []
+  }
 
   if (left === Infinity) {
     return fragment.slice()
@@ -70,6 +76,12 @@ function withImage<T extends IDomEditor>(editor: T): T {
   const { isInline, isVoid, normalizeNode, insertFragment, insertBreak } = editor
   const { deleteBackward, deleteForward } = editor
   const newEditor = editor
+  const config = editor.getConfig()
+
+  // The HTML cache is shared by node identity across editors.
+  if (config.imageFigureExport === 'paragraphs') {
+    config.skipCacheTypes = [...(config.skipCacheTypes || ['list-item']), 'media-figure']
+  }
 
   newEditor.deleteBackward = unit => {
     if (!atFigureBoundary(editor, -1)) {
@@ -117,7 +129,7 @@ function withImage<T extends IDomEditor>(editor: T): T {
       (Range.isCollapsed(selection) ||
         (start.path[0] === end.path[0] &&
           start.path[1] === end.path[1] &&
-          DomEditor.checkNodeType(Node.get(editor, start.path.slice(0, 2)), 'figure-caption')))
+          isTextBlock(editor, Node.get(editor, start.path.slice(0, 2)))))
 
     if (
       !inFigure &&
@@ -132,11 +144,13 @@ function withImage<T extends IDomEditor>(editor: T): T {
       return
     }
     if (inFigure) {
-      // Never merge a complete image into the selected caption.
-      if (Range.isExpanded(selection)) {
-        Transforms.delete(editor)
-      }
-      return Transforms.insertNodes(editor, blocks, { at: Path.next(path), select: true })
+      // Insert the sibling before deletion can normalize away the original figure.
+      return Editor.withoutNormalizing(editor, () => {
+        if (Range.isExpanded(selection)) {
+          Transforms.delete(editor)
+        }
+        Transforms.insertNodes(editor, blocks, { at: Path.next(path), select: true })
+      })
     }
 
     if (isFigure(blocks[0]) && !Editor.isStart(editor, start, path)) {

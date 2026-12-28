@@ -320,3 +320,107 @@ it.each([
   editor.undo?.()
   expect(editor.getHtml()).toBe(input)
 })
+
+it.each(['inline', 'class'] as const)(
+  'keeps quoted image attributes in %s HTML',
+  async textStyleMode => {
+    const url = '/map?area=north&level=2'
+    const input =
+      '<figure><img src="/photo?a=1&amp;b=2" alt="Map &quot;A&quot; &amp; B" data-href="%2Fmap%3Farea%3Dnorth%26level%3D2"></figure>'
+    const editor = createEditor({ html: input, config: { textStyleMode } })
+    const output = editor.getHtml()
+    const template = document.createElement('template')
+
+    template.innerHTML = output
+    expect(template.content.querySelector('img')?.alt).toBe('Map "A" & B')
+    expect(template.content.querySelector('a')?.getAttribute('href')).toBe(url)
+    expect(output).toContain('src="/photo?a=1&amp;b=2"')
+    editor.setHtml(output)
+    expect(editor.getHtml()).toBe(output)
+    await vi.waitFor(() => {
+      expect(editor.getEditableContainer().querySelector('figure a')?.getAttribute('href')).toBe(
+        url
+      )
+    })
+  }
+)
+
+it('declines paste if onMaxLength moves the caret to a selection', () => {
+  const editor = createEditor({
+    html: mapFigure,
+    config: { maxLength: 3, onMaxLength: e => e.select(Editor.range(e, [0, 1])) },
+  })
+  const before = editor.getHtml()
+
+  editor.select(Editor.end(editor, [0, 1]))
+  editor.insertFragment(createEditor({ html: mapFigure }).children)
+  expect(editor.getHtml()).toBe(before)
+  expect(editor.getSelectionText()).toBe('Map')
+})
+
+it.each([0, 50])('replaces text beside an image without merging figures (limit %i)', maxLength => {
+  const editor = createEditor({
+    html: mapFigure.replace(img, img + '<b>a</b> <i>b</i>'),
+    config: { maxLength },
+  })
+  const before = editor.getHtml()
+  const incoming = createEditor({ html: mapFigure })
+
+  editor.select(Editor.range(editor, [0, 0, 2]))
+  expect(editor.getSelectionText()).toBe('a')
+  editor.insertFragment(incoming.children)
+  expect(editor.children.map(Node.string)).toEqual([' bMap', 'Map'])
+  expect(editor.getElemsByType('media-figure')).toHaveLength(2)
+  const output = editor.getHtml()
+
+  editor.undo?.()
+  expect(editor.getHtml()).toBe(before)
+  editor.setHtml(output)
+  expect(editor.getHtml()).toBe(output)
+})
+
+it.each(['inline', 'class'] as const)(
+  'exports marked captions for older %s readers',
+  textStyleMode => {
+    const native = createEditor({ html, config: { textStyleMode } })
+    const original = native.getHtml()
+    const editor = createEditor({
+      content: native.children,
+      config: { textStyleMode, imageFigureExport: 'paragraphs' },
+    })
+    const output = editor.getHtml()
+
+    expect(output).not.toContain('<figure')
+    expect(output).toContain('<p>North <strong>')
+    expect(editor.getHtmlWithId()).not.toContain('<figcaption')
+    expect(editor.getElemsByType('media-figure')).toHaveLength(1)
+    expect(native.getHtml()).toBe(original)
+    editor.setHtml(output)
+    expect(editor.getElemsByType('image')).toHaveLength(1)
+    expect(editor.getHtml()).toBe(output)
+  }
+)
+
+it('inserts a complete figure even if removing the selected image unwraps its caption', () => {
+  const editor = createEditor({ html: mapFigure })
+  const incoming = createEditor({ html: shortFigure })
+  const before = editor.getHtml()
+
+  editor.select(Editor.range(editor, [0, 0]))
+  editor.insertFragment(incoming.children)
+  expect(editor.getHtml()).toBe('<p>Map</p>' + incoming.getHtml())
+  editor.undo?.()
+  expect(editor.getHtml()).toBe(before)
+})
+
+it('keeps a leading empty caption as an ordinary blank line in paragraph exports', () => {
+  const editor = createEditor({
+    html: `<figure><figcaption></figcaption>${img}</figure>`,
+    config: { imageFigureExport: 'paragraphs' },
+  })
+  const output = editor.getHtml()
+
+  expect(output.startsWith('<p><br></p><p><img')).toBe(true)
+  editor.setHtml(output)
+  expect(editor.getHtml()).toBe(output)
+})

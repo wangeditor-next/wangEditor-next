@@ -151,6 +151,16 @@ export const figureRenderers: IModuleConf['renderElems'] = [
 ]
 
 export const figureSerializers: IModuleConf['elemsToHtml'] = [
-  { type: 'media-figure', elemToHtml: (_elem, html) => `<figure>${html}</figure>` },
-  { type: 'figure-caption', elemToHtml: (_elem, html) => `<figcaption>${html}</figcaption>` },
+  {
+    type: 'media-figure',
+    elemToHtml: (_elem, html, editor) =>
+      editor?.getConfig().imageFigureExport === 'paragraphs' ? html : `<figure>${html}</figure>`,
+  },
+  {
+    type: 'figure-caption',
+    elemToHtml: (_elem, html, editor) =>
+      editor?.getConfig().imageFigureExport === 'paragraphs'
+        ? `<p>${html || '<br>'}</p>`
+        : `<figcaption>${html}</figcaption>`,
+  },
 ]

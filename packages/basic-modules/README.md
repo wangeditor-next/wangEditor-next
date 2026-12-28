@@ -20,12 +20,26 @@ and keeps an empty caption distinct from an absent one. Deleting the image leave
 caption as ordinary text. Deleting the entire figure removes both. Backspace and Delete
 at the shared edge of two figures keep their images and captions separate.
 
-When you paste a complete figure copied from the editor into a caption, the new figure
-goes after the current one. Any selected caption text is replaced. With `maxLength`,
-the editor keeps the leading whole blocks that fit. If the first block is too large,
-the selection and its text stay intact.
+When you paste a complete figure copied from the editor into a caption or the image
+paragraph, it goes after the current figure and replaces any selected text there.
+For figures copied from the editor, `maxLength` keeps the leading whole blocks that fit.
+If the first block is too large, the paste leaves the selection and its text intact.
+Raw HTML paste truncates by character count before parsing, so a caption can be shortened.
 
-Images outside figures, upload settings and typed video figures are unchanged. A registered
-float-image plugin still handles the image itself. This covers single images, not galleries,
-arbitrary figure markup or a new toolbar command. In browsers without CSS `:has()`, use
-`setHtml` for figures. Pasting raw HTML there keeps the previous recursive paste behavior.
+### Sharing HTML with older editors
+
+The default `imageFigureExport: 'figure'` preserves the native figure and caption.
+Older editors can silently discard the image and caption formatting when they save this
+HTML. Before sharing documents with older clients, configure **every new writer** to use
+`imageFigureExport: 'paragraphs'` in its editor config. Both `getHtml()`
+and `getHtmlWithId()` then export ordinary paragraphs in source order, with the image
+and formatted caption intact. This preserves content but loses figure grouping on reload.
+Keep the native original if grouping matters. Convert existing native HTML with an updated
+reader before exposing it to older writers, or prevent those clients from saving it.
+This setting does not convert Slate JSON.
+
+Upgrade core, basic-modules and the optional float-image plugin together. Both image
+serializers encode attribute values and apply the editor's link policy to image links.
+Upload settings and typed video figures are unchanged. This covers single images, not
+galleries or arbitrary figure markup. In browsers without CSS `:has()`, use `setHtml`
+for figures. Pasting raw HTML there keeps the previous recursive paste behavior.

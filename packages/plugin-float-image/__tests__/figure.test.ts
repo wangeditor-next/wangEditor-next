@@ -36,3 +36,21 @@ it.each(['inline', 'class'] as const)(
     })
   }
 )
+
+it.each(['inline', 'class'] as const)(
+  'round-trips quoted float image text in %s mode',
+  textStyleMode => {
+    const html =
+      '<figure><img alt="Photo &quot;A&quot; &amp; B" src="/photo?a=1&amp;b=2" data-href="%2Fmap" style="float: right"></figure>'
+    const editor = createEditor({ html, config: { textStyleMode } })
+    const output = editor.getHtml()
+
+    expect(output).toContain('alt="Photo &quot;A&quot; &amp; B"')
+    expect(output).toContain('src="/photo?a=1&amp;b=2"')
+    editor.setHtml(output)
+    expect(editor.getElemsByType('image')).toMatchObject([
+      { alt: 'Photo "A" & B', href: '/map', style: { float: 'right' } },
+    ])
+    expect(editor.getHtml()).toBe(output)
+  }
+)

@@ -3,7 +3,7 @@
  * @author wangfupeng
  */
 
-import { IDomEditor } from '@wangeditor-next/core'
+import { DomEditor, IDomEditor } from '@wangeditor-next/core'
 import { Descendant } from 'slate'
 
 import $, { DOMElement, getStyleValue } from '../../utils/dom'
@@ -12,14 +12,12 @@ import { normalizeImageLoading } from './helper'
 
 function parseHtml(elem: DOMElement, _children: Descendant[], _editor: IDomEditor): ImageElement {
   const $elem = $(elem)
-  let href = $elem.attr('data-href') || ''
+  const href = DomEditor.getImageHref($elem.attr('data-href') || '', true)
   const widthAttr = $elem.attr('width') || ''
   const heightAttr = $elem.attr('height') || ''
   const styleWidth = getStyleValue($elem, 'width') || $elem.attr('data-w-e-style-width') || widthAttr
   const styleHeight = getStyleValue($elem, 'height') || $elem.attr('data-w-e-style-height') || heightAttr
   const loading = normalizeImageLoading($elem.attr('loading'))
-
-  href = decodeURIComponent(href) // 兼容 V4
 
   return {
     type: 'image',

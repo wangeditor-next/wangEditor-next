@@ -43,6 +43,28 @@ function isSafeUrl(tagName: string, attrName: string, value: string) {
   return false
 }
 
+// Image links can come from v4 metadata or directly from editor content.
+export function getImageHref(value = '', decodeLegacy = false): string {
+  let href = value
+
+  if (decodeLegacy) {
+    try {
+      href = decodeURIComponent(value)
+    } catch {
+      // A literal percent sign need not be part of an encoded sequence.
+    }
+  }
+  return isSafeUrl('a', 'href', href) ? href : ''
+}
+
+export function escapeHtmlAttribute(value: string): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
 export function defaultSanitizeHtml(html: string = '') {
   if (!html) { return '' }
 

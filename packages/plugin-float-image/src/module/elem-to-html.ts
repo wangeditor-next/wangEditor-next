@@ -3,7 +3,7 @@
  * @author cycleccc
  */
 
-import { getTextStyleMode, IDomEditor, SlateElement } from '@wangeditor-next/editor'
+import { DomEditor, getTextStyleMode, IDomEditor, SlateElement } from '@wangeditor-next/editor'
 
 import { normalizeImageLoading } from '../utils/loading'
 import { ImageElement } from './custom-types'
@@ -21,21 +21,23 @@ function getFloatClass(float: string): string {
 // 生成 html 的函数
 function imageToHtml(elem: SlateElement, _childrenHtml: string, editor?: IDomEditor): string {
   const {
-    src, alt = '', href = '', loading, style = {},
+    src, alt = '', href: link = '', loading, style = {},
   } = elem as ImageElement
   const { width = '', height = '', float = '' } = style
   const mode = getTextStyleMode(editor)
+  const attr = DomEditor.escapeHtmlAttribute
+  const href = attr(DomEditor.getImageHref(link))
   const normalizedLoading = normalizeImageLoading(loading)
   const loadingAttr = normalizedLoading ? ` loading="${normalizedLoading}"` : ''
 
   if (mode === 'class') {
-    const widthData = width ? ` data-w-e-style-width="${width}"` : ''
-    const heightData = height ? ` data-w-e-style-height="${height}"` : ''
-    const floatData = float ? ` data-w-e-style-float="${float}"` : ''
+    const widthData = width ? ` data-w-e-style-width="${attr(width)}"` : ''
+    const heightData = height ? ` data-w-e-style-height="${attr(height)}"` : ''
+    const floatData = float ? ` data-w-e-style-float="${attr(float)}"` : ''
     const floatClass = getFloatClass(float)
     const classAttr = floatClass ? ` class="${floatClass}"` : ''
 
-    return `<img src="${src}" alt="${alt}" data-href="${href}" width="${width}" height="${height}"${classAttr}${widthData}${heightData}${floatData}${loadingAttr}/>`
+    return `<img src="${attr(src)}" alt="${attr(alt)}" data-href="${href}" width="${attr(width)}" height="${attr(height)}"${classAttr}${widthData}${heightData}${floatData}${loadingAttr}/>`
   }
 
   let styleStr = ''
@@ -43,7 +45,7 @@ function imageToHtml(elem: SlateElement, _childrenHtml: string, editor?: IDomEdi
   if (width) { styleStr += `width: ${width};` }
   if (height) { styleStr += `height: ${height};` }
   if (float) { styleStr += `float: ${float};` }
-  return `<img src="${src}" alt="${alt}" data-href="${href}" style="${styleStr}"${loadingAttr}/>`
+  return `<img src="${attr(src)}" alt="${attr(alt)}" data-href="${href}" style="${attr(styleStr)}"${loadingAttr}/>`
 }
 
 // 配置

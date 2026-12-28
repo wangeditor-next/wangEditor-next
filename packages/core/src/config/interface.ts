@@ -364,6 +364,9 @@ export interface IEditorConfig {
   // 图片尺寸配置；不配置时保持历史行为
   imageResize?: IImageResizeConfig
 
+  /** Export ordinary paragraphs for clients without native image figure support. */
+  imageFigureExport?: 'figure' | 'paragraphs'
+
   // 各个 menu 的配置汇总，可以通过 key 获取单个 menu 的配置
   MENU_CONF?: IMenuConfigUpdate
 
