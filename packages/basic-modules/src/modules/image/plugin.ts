@@ -10,6 +10,7 @@ import {
   insertFragment as insertSlateFragment,
   Node,
   Path,
+  Point,
   Range,
   Transforms,
 } from 'slate'
@@ -53,6 +54,42 @@ function isTextBlock(editor: IDomEditor, node: Node) {
   return Element.isElement(node) && !editor.isVoid(node) && Editor.hasInlines(editor, node)
 }
 
+// Slate's range deletion merges the two edge blocks. Slice them first so
+// neither a retained caption nor the incoming figure absorbs the other edge.
+function replaceAcrossFigure(editor: IDomEditor, start: Point, end: Point, blocks: Node[]) {
+  const first = start.path[0]
+  const last = end.path[0]
+  const before = Editor.isStart(editor, start, [first])
+    ? []
+    : Editor.fragment(editor, { anchor: Editor.start(editor, [first]), focus: start })
+  const after = Editor.isEnd(editor, end, [last])
+    ? []
+    : Editor.fragment(editor, { anchor: end, focus: Editor.end(editor, [last]) })
+
+  // When the selection spans two children of one figure, keep the surviving
+  // image and caption together. The incoming figure goes beside that pair.
+  const [left] = before
+  const [right] = after
+
+  if (
+    first === last &&
+    Element.isElement(left) &&
+    Element.isElement(right) &&
+    (isFigure(left) || isFigure(right))
+  ) {
+    before[0] = { ...left, children: [...left.children, ...right.children] }
+    after.length = 0
+  }
+
+  Editor.withoutNormalizing(editor, () => {
+    for (let i = last; i >= first; i -= 1) {
+      Transforms.removeNodes(editor, { at: [i] })
+    }
+    Transforms.insertNodes(editor, [...before, ...after], { at: [first] })
+    Transforms.insertNodes(editor, blocks, { at: [first + before.length], select: true })
+  })
+}
+
 // Slate merges the nearest text blocks on deletion. Across two figures this
 // would move the second image into the first caption, orphaning its own caption.
 function atFigureBoundary(editor: IDomEditor, direction: -1 | 1) {
@@ -76,12 +113,6 @@ function withImage<T extends IDomEditor>(editor: T): T {
   const { isInline, isVoid, normalizeNode, insertFragment, insertBreak } = editor
   const { deleteBackward, deleteForward } = editor
   const newEditor = editor
-  const config = editor.getConfig()
-
-  // The HTML cache is shared by node identity across editors.
-  if (config.imageFigureExport === 'paragraphs') {
-    config.skipCacheTypes = [...(config.skipCacheTypes || ['list-item']), 'media-figure']
-  }
 
   newEditor.deleteBackward = unit => {
     if (!atFigureBoundary(editor, -1)) {
@@ -124,16 +155,13 @@ function withImage<T extends IDomEditor>(editor: T): T {
     const path = [start.path[0]]
     const endPath = [end.path[0]]
     const target = editor.children[path[0]]
-    const inFigure =
-      isFigure(target) &&
-      (Range.isCollapsed(selection) ||
-        (start.path[0] === end.path[0] &&
-          start.path[1] === end.path[1] &&
-          isTextBlock(editor, Node.get(editor, start.path.slice(0, 2)))))
+    const tail = editor.children[endPath[0]]
+    const startsInFigure = isFigure(target)
+    const endsInFigure = isFigure(tail)
 
     if (
-      !inFigure &&
-      !(isTextBlock(editor, target) && isTextBlock(editor, editor.children[end.path[0]]))
+      (!startsInFigure && !isTextBlock(editor, target)) ||
+      (!endsInFigure && !isTextBlock(editor, tail))
     ) {
       return insertFragment(fragment, options)
     }
@@ -143,7 +171,13 @@ function withImage<T extends IDomEditor>(editor: T): T {
     if (!blocks.length) {
       return
     }
-    if (inFigure) {
+    if (
+      (startsInFigure || endsInFigure) &&
+      (start.path[0] !== end.path[0] || start.path[1] !== end.path[1])
+    ) {
+      return replaceAcrossFigure(editor, start, end, blocks)
+    }
+    if (startsInFigure) {
       // Insert the sibling before deletion can normalize away the original figure.
       return Editor.withoutNormalizing(editor, () => {
         if (Range.isExpanded(selection)) {

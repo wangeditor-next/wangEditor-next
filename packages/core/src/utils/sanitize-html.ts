@@ -47,14 +47,17 @@ function isSafeUrl(tagName: string, attrName: string, value: string) {
 export function getImageHref(value = '', decodeLegacy = false): string {
   let href = value
 
-  if (decodeLegacy) {
+  // v4 encoded the entire destination. Escapes inside a current URL belong
+  // to its path or query and must survive every subsequent import.
+  if (decodeLegacy && /^(?:[a-z][a-z0-9+.-]*%3a|\.{0,2}%2f|%23|%3f)/i.test(value)) {
     try {
       href = decodeURIComponent(value)
     } catch {
       // A literal percent sign need not be part of an encoded sequence.
     }
   }
-  return isSafeUrl('a', 'href', href) ? href : ''
+  if (!isSafeUrl('a', 'href', href)) { return '' }
+  return href.trim().replace(/ /g, '%20')
 }
 
 export function escapeHtmlAttribute(value: string): string {

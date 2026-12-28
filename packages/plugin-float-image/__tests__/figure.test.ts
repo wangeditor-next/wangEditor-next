@@ -54,3 +54,34 @@ it.each(['inline', 'class'] as const)(
     expect(editor.getHtml()).toBe(output)
   }
 )
+
+it.each(['inline', 'class'] as const)(
+  'keeps image URL escapes across repeated %s imports',
+  textStyleMode => {
+    const url = 'https://e.com/?q=a%26b'
+    const editor = createEditor({ config: { textStyleMode } })
+
+    for (const [input, expected] of [
+      [url, url],
+      [encodeURIComponent(url), url],
+      ['/map?q=上海 北站', '/map?q=上海%20北站'],
+      ['https://e.com/?q=a%2526b', 'https://e.com/?q=a%2526b'],
+      ['/map?q=上海%20北站', '/map?q=上海%20北站'],
+      ['/map?q=%E4%B8%AD%20B%2526', '/map?q=%E4%B8%AD%20B%2526'],
+      ['%2Fmap', '/map'],
+      ['https://e.com/map', 'https://e.com/map'],
+    ]) {
+      editor.setHtml(
+        `<figure><img src="map.png" data-href="${input}"><figcaption>Map</figcaption></figure>`
+      )
+      const output = editor.getHtml()
+
+      expect(output).toContain(`data-href="${expected}"`)
+      for (let i = 0; i < 3; i += 1) {
+        editor.setHtml(editor.getHtml())
+        expect(editor.getElemsByType('image')).toMatchObject([{ href: expected }])
+        expect(editor.getHtml()).toBe(output)
+      }
+    }
+  }
+)

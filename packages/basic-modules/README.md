@@ -22,6 +22,8 @@ at the shared edge of two figures keep their images and captions separate.
 
 When you paste a complete figure copied from the editor into a caption or the image
 paragraph, it goes after the current figure and replaces any selected text there.
+When the selection crosses a figure boundary, unselected text stays on its original
+side of the inserted figure. A caption left without its image becomes ordinary text.
 For figures copied from the editor, `maxLength` keeps the leading whole blocks that fit.
 If the first block is too large, the paste leaves the selection and its text intact.
 Raw HTML paste truncates by character count before parsing, so a caption can be shortened.
@@ -36,7 +38,8 @@ and `getHtmlWithId()` then export ordinary paragraphs in source order, with the 
 and formatted caption intact. This preserves content but loses figure grouping on reload.
 Keep the native original if grouping matters. Convert existing native HTML with an updated
 reader before exposing it to older writers, or prevent those clients from saving it.
-This setting does not convert Slate JSON.
+Both HTML exporters follow the current setting, even after a previous export. Changing
+the setting does not convert Slate JSON or restore grouping lost on a previous save.
 
 Upgrade core, basic-modules and the optional float-image plugin together. Both image
 serializers encode attribute values and apply the editor's link policy to image links.

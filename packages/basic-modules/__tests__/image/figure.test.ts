@@ -424,3 +424,171 @@ it('keeps a leading empty caption as an ordinary blank line in paragraph exports
   editor.setHtml(output)
   expect(editor.getHtml()).toBe(output)
 })
+
+it.each(['inline', 'class'] as const)(
+  'keeps image URL escapes across repeated %s imports',
+  textStyleMode => {
+    const url = 'https://e.com/?q=a%26b'
+    const editor = createEditor({ config: { textStyleMode } })
+
+    for (const [input, expected] of [
+      [url, url],
+      [encodeURIComponent(url), url],
+      ['/map?q=上海 北站', '/map?q=上海%20北站'],
+      ['https://e.com/?q=a%2526b', 'https://e.com/?q=a%2526b'],
+      ['/map?q=上海%20北站', '/map?q=上海%20北站'],
+      ['/map?q=%E4%B8%AD%20B%2526', '/map?q=%E4%B8%AD%20B%2526'],
+      ['%2Fmap', '/map'],
+      ['https://e.com/map', 'https://e.com/map'],
+    ]) {
+      editor.setHtml(
+        `<figure><img src="map.png" data-href="${input}"><figcaption>Map</figcaption></figure>`
+      )
+      const output = editor.getHtml()
+
+      expect(output).toContain(`data-href="${expected}"`)
+      for (let i = 0; i < 3; i += 1) {
+        editor.setHtml(editor.getHtml())
+        expect(editor.getElemsByType('image')).toMatchObject([{ href: expected }])
+        expect(editor.getHtml()).toBe(output)
+      }
+    }
+  }
+)
+
+it.each(['inline', 'class'] as const)(
+  'switches figure output after warming the %s cache',
+  textStyleMode => {
+    const native = createEditor({ html: mapFigure })
+    const group = { type: 'section', children: native.children }
+    const editor = createEditor({
+      content: [
+        ...createEditor({ html: '<p>Before</p>' }).children,
+        group,
+        ...createEditor({ html: mapFigure }).children,
+      ],
+      config: { textStyleMode },
+    })
+
+    for (const mode of ['figure', 'paragraphs', 'figure', 'paragraphs'] as const) {
+      editor.getConfig().imageFigureExport = mode
+      const output = editor.getHtml()
+
+      expect(editor.getHtml()).toBe(output)
+      expect(
+        editor
+          .getHtmlWithId()
+          .replace(/ data-w-e-id="[^"]+"/g, '')
+          .replace(/ \/>/g, '/>')
+      ).toBe(output)
+      expect(output.match(/<figure>/g) || []).toHaveLength(mode === 'figure' ? 2 : 0)
+      expect(output.match(/<img /g)).toHaveLength(2)
+      expect(output).toContain('<p>Before</p>')
+    }
+  }
+)
+
+const bodyFigure = mapFigure.replace(img, img + 'AB')
+const selectionCases = [
+  {
+    name: 'leading caption to image paragraph',
+    input: `<figure><figcaption>Map</figcaption>AB${img}</figure>`,
+    start: [0, 0, 0],
+    end: [0, 1, 0],
+    kept: ['MB', 'X'],
+    images: 2,
+  },
+  {
+    name: 'captions with both images retained',
+    input: mapFigure + `<figure><figcaption>Key</figcaption>${img}</figure>`,
+    start: [0, 1, 0],
+    end: [1, 0, 0],
+    kept: ['M', 'X', 'ey'],
+    images: 3,
+  },
+  {
+    name: 'caption to paragraph',
+    input: mapFigure + '<p>AB</p>',
+    start: [0, 1, 0],
+    end: [1, 0],
+    kept: ['M', 'X', 'B'],
+    images: 2,
+  },
+  {
+    name: 'paragraph to caption',
+    input: '<p>AB</p>' + mapFigure,
+    start: [0, 0],
+    end: [1, 1, 0],
+    kept: ['A', 'X', 'ap'],
+    images: 1,
+  },
+  {
+    name: 'body to caption',
+    input: bodyFigure,
+    start: [0, 0, 2],
+    end: [0, 1, 0],
+    kept: ['Aap', 'X'],
+    images: 2,
+  },
+  {
+    name: 'body to paragraph',
+    input: bodyFigure + '<p>AB</p>',
+    start: [0, 0, 2],
+    end: [1, 0],
+    kept: ['A', 'X', 'B'],
+    images: 2,
+  },
+  {
+    name: 'across several figures',
+    input: mapFigure + shortFigure + mapFigure,
+    start: [0, 1, 0],
+    end: [2, 1, 0],
+    kept: ['M', 'X', 'ap'],
+    images: 2,
+  },
+]
+
+describe.each([false, true])('cross-block paste with backward selection %s', backward => {
+  it.each(selectionCases)('$name', ({ input, start, end, kept, images }) => {
+    const editor = createEditor({ html: input, config: { maxLength: 8 } })
+    const before = editor.getHtml()
+    const a = { path: start, offset: 1 }
+    const b = { path: end, offset: 1 }
+    const selection = backward ? { anchor: b, focus: a } : { anchor: a, focus: b }
+
+    editor.select(selection)
+    editor.insertFragment(createEditor({ html: longFigure }).children)
+    expect(editor.getHtml()).toBe(before)
+    expect(editor.selection).toEqual(selection)
+    const incoming = createEditor({ html: shortFigure })
+
+    editor.insertFragment(incoming.children)
+    const output = editor.getHtml()
+
+    expect(editor.children.map(Node.string)).toEqual(kept)
+    expect(editor.getElemsByType('image')).toHaveLength(images)
+    expect(editor.children[1]).toEqual(incoming.children[0])
+    editor.undo?.()
+    expect(editor.getHtml()).toBe(before)
+    editor.redo?.()
+    expect(editor.getHtml()).toBe(output)
+    editor.setHtml(output)
+    expect(editor.getHtml()).toBe(output)
+  })
+})
+
+it('cancels a cross-figure paste if the length callback changes the selection', () => {
+  const editor = createEditor({
+    html: mapFigure + '<p>AB</p>',
+    config: {
+      maxLength: 5,
+      onMaxLength: (e: ReturnType<typeof createEditor>) => e.select(Editor.start(e, [])),
+    },
+  })
+  const before = editor.getHtml()
+
+  editor.select({ anchor: { path: [0, 1, 0], offset: 1 }, focus: { path: [1, 0], offset: 1 } })
+  editor.insertFragment(createEditor({ html: mapFigure }).children)
+  expect(editor.getHtml()).toBe(before)
+  expect(editor.selection).toEqual(Editor.range(editor, Editor.start(editor, [])))
+})

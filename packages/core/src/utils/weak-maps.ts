@@ -44,7 +44,11 @@ export const IS_FIRST_PATCH = new WeakMap<TextArea, boolean>()
 export const TEXTAREA_TO_PATCH_FN = new WeakMap<TextArea, PatchFn>()
 export const TEXTAREA_TO_VNODE = new WeakMap<TextArea, VNode>()
 export const NODE_TO_VNODE = new WeakMap<Node, [number, VNode]>()
-export const NODE_TO_HTML = new WeakMap<Node, String>()
+export const NODE_TO_HTML = new WeakMap<Node, {
+  html: string
+  imageFigureExport: IEditorConfig['imageFigureExport']
+  textStyleMode: IEditorConfig['textStyleMode']
+}>()
 /**
  * Two weak maps that allow us rebuild a path given a node. They are populated
  * at render time such that after a render occurs we can always backtrack.
