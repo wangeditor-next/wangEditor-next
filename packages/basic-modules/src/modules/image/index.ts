@@ -6,6 +6,7 @@
 import { IModuleConf } from '@wangeditor-next/core'
 
 import { imageToHtmlConf } from './elem-to-html'
+import { figureParsers, figurePreParsers, figureRenderers, figureSerializers } from './figure'
 import {
   deleteImageMenuConf,
   editImageMenuConf,
@@ -22,9 +23,10 @@ import withImage from './plugin'
 import { renderImageConf } from './render-elem'
 
 const image: Partial<IModuleConf> = {
-  renderElems: [renderImageConf],
-  elemsToHtml: [imageToHtmlConf],
-  parseElemsHtml: [parseHtmlConf],
+  renderElems: [renderImageConf, ...figureRenderers],
+  elemsToHtml: [imageToHtmlConf, ...figureSerializers],
+  preParseHtml: figurePreParsers,
+  parseElemsHtml: [parseHtmlConf, ...figureParsers],
   menus: [
     insertImageMenuConf,
     deleteImageMenuConf,

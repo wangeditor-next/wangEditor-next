@@ -1,0 +1,230 @@
+import { Editor, Element, Node } from 'slate'
+
+import createEditor from '../../../../tests/utils/create-editor'
+import DeleteImage from '../../src/modules/image/menu/DeleteImage'
+
+const src = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
+const img = `<img src="${src}" alt="map" width="24" loading="lazy">`
+const caption = '<figcaption>North <strong>and <em>south</em></strong></figcaption>'
+const figure = `<figure>\n  ${img}\n  ${caption}\n</figure>`
+const html = `<p>before</p>${figure}<p>after</p>`
+
+describe.each(['inline', 'class'] as const)('image figure in %s mode', textStyleMode => {
+  it('keeps the existing inline image and an editable caption between paragraphs', async () => {
+    const editor = createEditor({ html, config: { textStyleMode } })
+
+    expect(editor.getElemsByType('image')).toMatchObject([
+      { src, alt: 'map', width: '24', loading: 'lazy' },
+    ])
+    expect(editor.getElemsByTypePrefix('image')).toEqual(editor.getElemsByType('image'))
+    expect(editor.children.map(Node.string)).toEqual(['before', 'North and south', 'after'])
+    const image = Node.get(editor, [1, 0, 1])
+
+    expect(Element.isElement(image) && editor.isInline(image) && editor.isVoid(image)).toBe(true)
+    expect(Node.get(editor, [1, 1, 2])).toMatchObject({ text: 'south', bold: true, italic: true })
+    await vi.waitFor(() => {
+      const dom = editor.getEditableContainer()
+
+      expect(dom.querySelector('figure img')?.getAttribute('src')).toBe(src)
+      expect(dom.querySelector('figure > figcaption')?.textContent).toBe('North and south')
+    })
+
+    editor.select(Editor.end(editor, [1, 1]))
+    editor.insertText('!')
+    expect(editor.getHtml()).toContain('south!')
+    editor.deleteBackward('character')
+    const output = editor.getHtml()
+    const content = editor.children
+
+    expect(output).toContain('<figure>')
+    expect(output).toContain('<figcaption>North')
+    expect(
+      createEditor({
+        content: JSON.parse(JSON.stringify(content)),
+        config: { textStyleMode },
+      }).getHtml()
+    ).toBe(output)
+    expect(createEditor({ html: output, config: { textStyleMode } }).children).toEqual(content)
+    for (let i = 0; i < 2; i += 1) {
+      editor.setHtml(editor.getHtml())
+      expect(editor.getHtml()).toBe(output)
+      expect(editor.children).toEqual(content)
+    }
+  })
+
+  it('keeps adjacent figures separate on Delete and Backspace at their shared edge', () => {
+    const next = `<figure>${img.replace('map', 'key')}<figcaption>Key</figcaption></figure>`
+    const editor = createEditor({ html: figure + next, config: { textStyleMode } })
+    const original = editor.getHtml()
+
+    editor.select(Editor.end(editor, [0]))
+    editor.deleteForward('character')
+    expect(editor.getHtml()).toBe(original)
+    editor.select(Editor.start(editor, [1]))
+    editor.deleteBackward('character')
+    expect(editor.getHtml()).toBe(original)
+    editor.select(Editor.range(editor, [1]))
+    editor.deleteFragment()
+    expect(editor.getElemsByType('image')).toMatchObject([{ alt: 'map' }])
+    expect(editor.children.map(Node.string)).toEqual(['North and south', ''])
+  })
+
+  it.each(['rgb(0, 0, 0)', 'rgb(1, 2, 3)'])(
+    'round-trips caption color %s across modes',
+    async color => {
+      const tokens = color === 'rgb(1, 2, 3)' ? { styleClassTokens: { color: [color] } } : {}
+      const config = { textStyleMode, ...tokens }
+      const label = `<figcaption><span style="color: ${color}">key</span></figcaption>`
+      const editor = createEditor({ html: `<figure>${label}${img}</figure>`, config })
+      const output = editor.getHtml()
+      const classMode = textStyleMode === 'class'
+      const other = createEditor({
+        html: output,
+        config: { ...tokens, textStyleMode: classMode ? 'inline' : 'class' },
+      })
+
+      expect(output).toContain(classMode ? 'class="w-e-color-' : `color: ${color}`)
+      expect(other.children).toEqual(editor.children)
+      expect(other.getHtml()).toContain(classMode ? `color: ${color}` : 'class="w-e-color-')
+      await vi.waitFor(() => {
+        const dom = editor.getEditableContainer()
+        const styled = dom.querySelector(
+          classMode ? 'figcaption [data-w-e-color]' : 'figcaption [style*="color"]'
+        )
+
+        expect(styled?.textContent).toBe('key')
+      })
+      editor.setHtml(other.getHtml())
+      expect(editor.getHtml()).toBe(output)
+    }
+  )
+
+  it.each(['', '<figcaption></figcaption>'])('distinguishes an absent caption from %j', value => {
+    const editor = createEditor({
+      html: `<figure>${img}${value}</figure>`,
+      config: { textStyleMode },
+    })
+    const output = editor.getHtml()
+
+    expect(output).toContain('<figure>')
+    expect(output.includes('<figcaption>')).toBe(Boolean(value))
+    if (value) {
+      editor.select(Editor.start(editor, [0, 1]))
+      editor.insertText('Map')
+      expect(editor.getHtml()).toContain('<figcaption>Map</figcaption>')
+    }
+    editor.setHtml(output)
+    expect(editor.getHtml()).toBe(output)
+    editor.select(Editor.end(editor, []))
+    editor.insertBreak()
+    editor.insertText('after')
+    expect(editor.getHtml()).toBe(`${output}<p>after</p>`)
+  })
+})
+
+it('preserves caption text as a paragraph after deleting its image', () => {
+  const editor = createEditor({ html })
+
+  editor.select(Editor.start(editor, [1, 0, 1]))
+  new DeleteImage().exec(editor, '')
+  expect(editor.getHtml()).not.toContain('figure')
+  expect(editor.children.map(Node.string)).toEqual(['before', 'North and south', 'after'])
+  expect(editor.getHtml()).toContain('<p>North')
+  editor.undo?.()
+  expect(editor.getHtml()).toContain('<figure>')
+  editor.redo?.()
+  expect(editor.getHtml()).not.toContain('figure')
+})
+
+it('copies a figure through the in-memory Slate fragment transfer', async () => {
+  const editor = createEditor({ html })
+  const values = new Map<string, string>()
+  const data = Object.assign(new DataTransfer(), {
+    getData: (key: string) => values.get(key) || '',
+    setData: (key: string, value: string) => values.set(key, value),
+  })
+
+  await vi.waitFor(() => expect(editor.getEditableContainer().querySelector('figure')).toBeTruthy())
+  editor.select(Editor.range(editor, [1]))
+  editor.setFragmentData(data)
+  const target = createEditor()
+
+  target.select(Editor.start(target, []))
+  target.insertData(data)
+  expect(target.children).toEqual([editor.children[1]])
+  expect(target.getHtml()).toContain('<figcaption>North')
+  target.setHtml('<p>AB</p>')
+  target.select({ path: [0, 0], offset: 1 })
+  target.insertData(data)
+  expect(target.children.map(Node.string)).toEqual(['A', 'North and south', 'B'])
+  expect(target.children[1]).toEqual(editor.children[1])
+  target.select(Editor.end(target, [1, 1]))
+  target.insertData(data)
+  expect(target.children[2]).toEqual(editor.children[1])
+  const output = target.getHtml()
+
+  target.setHtml(output)
+  expect(target.getHtml()).toBe(output)
+})
+
+it('keeps a single caption when Enter splits its text', () => {
+  const editor = createEditor({ html })
+
+  editor.select({ path: [1, 1, 0], offset: 3 })
+  editor.insertBreak()
+  editor.insertText('X')
+  expect(editor.getHtml()).toContain('<figcaption>Nor</figcaption></figure><p>Xth')
+  expect(editor.children.map(Node.string)).toEqual(['before', 'Nor', 'Xth and south', 'after'])
+})
+
+it('pastes native HTML and replays legacy image links without changing ordinary images', () => {
+  const linked = img.replace('<img ', '<img data-href="%2Fmap" ')
+  const ordinary = createEditor({ html: `<p>A${linked}B</p>` }).getHtml()
+  const editor = createEditor({ html: ordinary })
+
+  editor.select(Editor.end(editor, []))
+  editor.dangerouslyInsertHtml(`<figure>${linked}${caption}</figure>`)
+  const output = editor.getHtml()
+
+  expect(output.startsWith(`${ordinary}<figure>`)).toBe(true)
+  expect(editor.getElemsByType('image')).toMatchObject([{ href: '/map' }, { href: '/map' }])
+  editor.setHtml(editor.getHtmlWithId())
+  expect(editor.getHtml()).toBe(output)
+})
+
+it('leaves typed video figures and non-image figures to their existing parsers', () => {
+  const video = '<figure data-w-e-type="video" data-w-e-is-void><video></video></figure>'
+  const editor = createEditor({ html: `${video}<figure>text</figure>` })
+
+  expect(editor.getElemsByType('video')).toHaveLength(1)
+  expect(editor.getHtml()).toContain('</figure><p>text</p>')
+})
+
+it('replaces selected text with a figure and deletes both parts together', () => {
+  const editor = createEditor({ html: '<p>ABC</p>' })
+
+  editor.select({ anchor: { path: [0, 0], offset: 1 }, focus: { path: [0, 0], offset: 2 } })
+  editor.insertFragment(createEditor({ html: figure }).children)
+  expect(editor.children.map(Node.string)).toEqual(['A', 'North and south', 'C'])
+  expect(editor.getElemsByType('media-figure')).toHaveLength(1)
+  editor.select(Editor.range(editor, [1]))
+  editor.deleteFragment()
+  expect(editor.children.map(Node.string)).toEqual(['A', '', 'C'])
+  expect(editor.getElemsByType('image')).toHaveLength(0)
+  expect(editor.getHtml()).not.toContain('figure')
+})
+
+it('keeps links, adjacent equivalent marks and a leading caption editable', () => {
+  const label = '<figcaption><b>No</b><strong>rth</strong> <a href="/key">key</a></figcaption>'
+  const editor = createEditor({ html: `<figure>${label}<a href="/map">${img}</a></figure>` })
+  const output = editor.getHtml()
+
+  expect(editor.getElemsByType('image')).toMatchObject([{ src, href: '/map' }])
+  expect(editor.getElemsByType('link')).toMatchObject([{ url: '/key' }])
+  editor.setHtml(output)
+  expect(editor.getHtml()).toBe(output)
+  editor.select({ path: [0, 0, 0], offset: 2 })
+  editor.insertBreak()
+  editor.insertText('X')
+  expect(editor.getHtml()).toContain('<p><strong>No</strong></p><figure><figcaption><strong>Xrth')
+})

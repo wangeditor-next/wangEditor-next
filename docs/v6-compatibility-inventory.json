@@ -53,6 +53,15 @@
       "migration": "Keep historical HTML readable and preserve values through round trips."
     },
     {
+      "id": "image-figure-selector",
+      "category": "runtime-environment",
+      "package": "@wangeditor-next/basic-modules",
+      "paths": ["packages/basic-modules/src/modules/image/figure.tsx"],
+      "behavior": "Pre-parse image figures on engines without :has() so other HTML selectors remain usable.",
+      "status": "retained",
+      "migration": "Remove the fallback only when all supported DOM engines can match :has()."
+    },
+    {
       "id": "list-legacy-json-types",
       "category": "stored-data",
       "package": "@wangeditor-next/list-module",
