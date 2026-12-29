@@ -1,5 +1,13 @@
 # Change Log
 
+## 6.7.5
+
+### Patch Changes
+
+- e5af147: Release table ResizeObservers per editor instance when the editor is destroyed, and ignore stale resize callbacks from destroyed editors.
+- Updated dependencies [c0c5545]
+  - @wangeditor-next/core@6.7.5
+
 ## 6.7.4
 
 ### Patch Changes
