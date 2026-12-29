@@ -1,6 +1,6 @@
 {
   "name": "@wangeditor-next/plugin-markdown",
-  "version": "6.7.4",
+  "version": "6.7.5",
   "description": "wangEditor markdown plugin",
   "author": "cycleccc <2991205548@qq.com>",
   "type": "module",
