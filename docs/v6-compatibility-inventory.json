@@ -53,6 +53,22 @@
       "migration": "Keep historical HTML readable and preserve values through round trips."
     },
     {
+      "id": "image-legacy-href",
+      "category": "stored-data",
+      "package": "@wangeditor-next/core",
+      "paths": [
+        "packages/core/src/utils/sanitize-html.ts",
+        "packages/basic-modules/src/modules/image/parse-elem-html.ts",
+        "packages/basic-modules/src/modules/image/elem-to-html.ts",
+        "packages/plugin-float-image/src/module/parse-elem-html.ts",
+        "packages/plugin-float-image/src/module/elem-to-html.ts"
+      ],
+      "behavior": "Decode legacy whole-URL image links once, including bare paths with an encoded named query.",
+      "status": "retained",
+      "migration": "Preserve data-w-e-href-format=\"raw\" on literal links that resemble a legacy encoding."
+    },
+
+    {
       "id": "image-figure-selector",
       "category": "runtime-environment",
       "package": "@wangeditor-next/basic-modules",

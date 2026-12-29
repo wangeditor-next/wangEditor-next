@@ -43,13 +43,23 @@ function isSafeUrl(tagName: string, attrName: string, value: string) {
   return false
 }
 
+function looksLikeLegacyImageHref(value: string): boolean {
+  if (/^(?:[a-z][a-z0-9+.-]*%3a|\.{0,2}%2f|%23|%3f)/i.test(value)) { return true }
+
+  // A v4 whole-URL encoding has no literal URL delimiters. For bare paths
+  // require an encoded ?name=value, leaving e.g. report%3Fdraft literal.
+  if (/[:/?#&=]/.test(value)) { return false }
+  const [path, query] = value.split(/%3f/i, 2)
+
+  if (!query || /%23/i.test(path)) { return false }
+  return query.split(/%26|%23/i, 1)[0].search(/%3d/i) > 0
+}
+
 // Image links can come from v4 metadata or directly from editor content.
 export function getImageHref(value = '', decodeLegacy = false): string {
   let href = value
 
-  // v4 encoded the entire destination. Escapes inside a current URL belong
-  // to its path or query and must survive every subsequent import.
-  if (decodeLegacy && /^(?:[a-z][a-z0-9+.-]*%3a|\.{0,2}%2f|%23|%3f)/i.test(value)) {
+  if (decodeLegacy && looksLikeLegacyImageHref(value)) {
     try {
       href = decodeURIComponent(value)
     } catch {
@@ -66,6 +76,15 @@ export function escapeHtmlAttribute(value: string): string {
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
+}
+
+// Mark ambiguous current paths so the next import does not reinterpret them.
+export function getImageHrefAttributes(link: string) {
+  const value = getImageHref(link)
+  const href = escapeHtmlAttribute(value)
+  const marker = looksLikeLegacyImageHref(value) ? ' data-w-e-href-format="raw"' : ''
+
+  return { href, dataHref: `data-href="${href}"${marker}` }
 }
 
 export function defaultSanitizeHtml(html: string = '') {

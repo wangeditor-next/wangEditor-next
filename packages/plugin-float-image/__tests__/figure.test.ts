@@ -85,3 +85,45 @@ it.each(['inline', 'class'] as const)(
     }
   }
 )
+
+it.each(['inline', 'class'] as const)(
+  'reads a legacy bare-relative query once in %s mode',
+  textStyleMode => {
+    const editor = createEditor({ config: { textStyleMode } })
+
+    for (const [input, expected] of [
+      ['map%3Fq%3Da%2526b', 'map?q=a%26b'],
+      ['map%3fq%3d1%26page%3d2', 'map?q=1&page=2'],
+      [encodeURIComponent('maps/view?q=上海%20北站#top'), 'maps/view?q=上海%20北站#top'],
+      ['map?q=a%26b', 'map?q=a%26b'],
+      ['report%3Fdraft', 'report%3Fdraft'],
+      ['report%3Fdraft?tag=a%3Db', 'report%3Fdraft?tag=a%3Db'],
+      ['maps/report%3Fq%3D1', 'maps/report%3Fq%3D1'],
+      ['report%3F%3D1', 'report%3F%3D1'],
+    ]) {
+      editor.setHtml(
+        `<figure><img src="map.png" data-href="${input}"><figcaption>Map</figcaption></figure>`
+      )
+      const output = editor.getHtml()
+
+      for (let i = 0; i < 3; i += 1) {
+        expect(editor.getElemsByType('image')).toMatchObject([{ href: expected }])
+        editor.setHtml(editor.getHtml())
+        expect(editor.getHtml()).toBe(output)
+      }
+    }
+  }
+)
+
+it('preserves a literal path that resembles a whole encoded query', () => {
+  const path = 'map%3Fq%3Da%2526b'
+  const editor = createEditor({
+    html: `<figure><img src="map.png" data-href="${path}" data-w-e-href-format="raw"></figure>`,
+  })
+  const output = editor.getHtml()
+
+  expect(output).toContain('data-w-e-href-format="raw"')
+  editor.setHtml(output)
+  expect(editor.getElemsByType('image')).toMatchObject([{ href: path }])
+  expect(editor.getHtml()).toBe(output)
+})

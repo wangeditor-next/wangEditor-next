@@ -18,7 +18,7 @@ function imageToHtml(elemNode: Element, _childrenHtml: string, editor?: IDomEdit
   const loadingAttr = normalizedLoading ? ` loading="${normalizedLoading}"` : ''
   const mode = getTextStyleMode(editor)
   const attr = DomEditor.escapeHtmlAttribute
-  const href = attr(DomEditor.getImageHref(link))
+  const { href, dataHref } = DomEditor.getImageHrefAttributes(link)
 
   let imageHtml = ''
 
@@ -29,13 +29,13 @@ function imageToHtml(elemNode: Element, _childrenHtml: string, editor?: IDomEdit
     const widthData = styleWidth ? ` data-w-e-style-width="${attr(styleWidth)}"` : ''
     const heightData = styleHeight ? ` data-w-e-style-height="${attr(styleHeight)}"` : ''
 
-    imageHtml = `<img src="${attr(src)}" alt="${attr(alt)}" data-href="${href}" width="${attr(exportedWidth)}" height="${attr(exportedHeight)}"${widthData}${heightData}${loadingAttr}/>`
+    imageHtml = `<img src="${attr(src)}" alt="${attr(alt)}" ${dataHref} width="${attr(exportedWidth)}" height="${attr(exportedHeight)}"${widthData}${heightData}${loadingAttr}/>`
   } else {
     let styleStr = ''
 
     if (styleWidth) { styleStr += `width: ${styleWidth};` }
     if (styleHeight) { styleStr += `height: ${styleHeight};` }
-    imageHtml = `<img src="${attr(src)}" alt="${attr(alt)}" data-href="${href}" width="${attr(width)}" height="${attr(height)}" style="${attr(styleStr)}"${loadingAttr}/>`
+    imageHtml = `<img src="${attr(src)}" alt="${attr(alt)}" ${dataHref} width="${attr(width)}" height="${attr(height)}" style="${attr(styleStr)}"${loadingAttr}/>`
   }
 
   return href ? `<a href="${href}" target="_blank">${imageHtml}</a>` : imageHtml

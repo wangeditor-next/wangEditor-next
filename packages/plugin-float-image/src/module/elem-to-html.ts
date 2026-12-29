@@ -26,7 +26,7 @@ function imageToHtml(elem: SlateElement, _childrenHtml: string, editor?: IDomEdi
   const { width = '', height = '', float = '' } = style
   const mode = getTextStyleMode(editor)
   const attr = DomEditor.escapeHtmlAttribute
-  const href = attr(DomEditor.getImageHref(link))
+  const { dataHref } = DomEditor.getImageHrefAttributes(link)
   const normalizedLoading = normalizeImageLoading(loading)
   const loadingAttr = normalizedLoading ? ` loading="${normalizedLoading}"` : ''
 
@@ -37,7 +37,7 @@ function imageToHtml(elem: SlateElement, _childrenHtml: string, editor?: IDomEdi
     const floatClass = getFloatClass(float)
     const classAttr = floatClass ? ` class="${floatClass}"` : ''
 
-    return `<img src="${attr(src)}" alt="${attr(alt)}" data-href="${href}" width="${attr(width)}" height="${attr(height)}"${classAttr}${widthData}${heightData}${floatData}${loadingAttr}/>`
+    return `<img src="${attr(src)}" alt="${attr(alt)}" ${dataHref} width="${attr(width)}" height="${attr(height)}"${classAttr}${widthData}${heightData}${floatData}${loadingAttr}/>`
   }
 
   let styleStr = ''
@@ -45,7 +45,7 @@ function imageToHtml(elem: SlateElement, _childrenHtml: string, editor?: IDomEdi
   if (width) { styleStr += `width: ${width};` }
   if (height) { styleStr += `height: ${height};` }
   if (float) { styleStr += `float: ${float};` }
-  return `<img src="${attr(src)}" alt="${attr(alt)}" data-href="${href}" style="${attr(styleStr)}"${loadingAttr}/>`
+  return `<img src="${attr(src)}" alt="${attr(alt)}" ${dataHref} style="${attr(styleStr)}"${loadingAttr}/>`
 }
 
 // 配置

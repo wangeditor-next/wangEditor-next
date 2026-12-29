@@ -28,6 +28,19 @@ For figures copied from the editor, `maxLength` keeps the leading whole blocks t
 If the first block is too large, the paste leaves the selection and its text intact.
 Raw HTML paste truncates by character count before parsing, so a caption can be shortened.
 
+### Relative image links
+
+Both built-in and floating images read legacy whole-URL encodings in `data-href`.
+For an unmarked bare path without literal URL delimiters, an encoded query with a
+named first parameter is treated as legacy. For example, `map%3Fq%3Da%2526b` becomes
+`map?q=a%26b` once. A lone encoded question mark, as in `report%3Fdraft`, stays
+part of the path. Supply `report?draft` if the query was intended.
+
+An unmarked path can mean either format. To keep a literal path that looks like
+a legacy encoding, set `data-w-e-href-format="raw"` on the image. Both serializers
+add this marker when needed. Preserve it in any HTML filters. It only controls
+decoding and does not change the link policy.
+
 ### Sharing HTML with older editors
 
 The default `imageFigureExport: 'figure'` preserves the native figure and caption.

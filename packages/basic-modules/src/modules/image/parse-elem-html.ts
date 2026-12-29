@@ -12,7 +12,8 @@ import { normalizeImageLoading } from './helper'
 
 function parseHtml(elem: DOMElement, _children: Descendant[], _editor: IDomEditor): ImageElement {
   const $elem = $(elem)
-  const href = DomEditor.getImageHref($elem.attr('data-href') || '', true)
+  const decodeLegacy = $elem.attr('data-w-e-href-format') !== 'raw'
+  const href = DomEditor.getImageHref($elem.attr('data-href') || '', decodeLegacy)
   const widthAttr = $elem.attr('width') || ''
   const heightAttr = $elem.attr('height') || ''
   const styleWidth = getStyleValue($elem, 'width') || $elem.attr('data-w-e-style-width') || widthAttr
