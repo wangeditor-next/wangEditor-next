@@ -1,6 +1,8 @@
-import { IButtonMenu, IDomEditor, t } from '@wangeditor-next/core'
 import {
-  Editor, Node, Path, Transforms,
+  DomEditor, IButtonMenu, IDomEditor, t,
+} from '@wangeditor-next/core'
+import {
+  Editor, Element as SlateElement, Node, Path, Text, Transforms,
 } from 'slate'
 
 import { MERGE_CELL_SVG } from '../../constants/svg'
@@ -9,6 +11,49 @@ import {
 } from '../../utils'
 import { TableCursor } from '../table-cursor'
 import { EDITOR_TO_SELECTION } from '../weak-maps'
+
+function isEmptyPlaceholderCell(editor: Editor, cell: Node): boolean {
+  if (!SlateElement.isElement(cell) || cell.children.length !== 1) {
+    return false
+  }
+
+  const [onlyChild] = cell.children
+
+  if (
+    !SlateElement.isElement(onlyChild)
+    || DomEditor.getNodeType(onlyChild) !== 'paragraph'
+    || editor.isInline(onlyChild)
+    || editor.isVoid(onlyChild)
+  ) {
+    return false
+  }
+
+  return (
+    onlyChild.children.length > 0
+    && onlyChild.children.every(child => {
+      if (SlateElement.isElement(child)) {
+        return false
+      }
+
+      return Text.isText(child) && child.text === ''
+    })
+  )
+}
+
+function hasSelectionEndpointInPath(editor: Editor, path: Path): boolean {
+  const { selection } = editor
+
+  if (!selection) {
+    return false
+  }
+
+  return (
+    Path.isDescendant(selection.anchor.path, path)
+    || Path.isDescendant(selection.focus.path, path)
+    || Path.equals(selection.anchor.path, path)
+    || Path.equals(selection.focus.path, path)
+  )
+}
 
 class MergeCell implements IButtonMenu {
   readonly title = t('tableModule.mergeCell')
@@ -84,6 +129,9 @@ class MergeCell implements IButtonMenu {
     const [[, lastPath]] = Node.children(editor, basePath, { reverse: true })
 
     Editor.withoutNormalizing(editor, () => {
+      const baseCellIsEmptyPlaceholder = isEmptyPlaceholderCell(editor, Node.get(editor, basePath))
+      let hasMovedContent = false
+
       // 收集所有真实的单元格（避免重复计算虚拟位置）
       const realCells = new Map<string, { path: Path; x: number; y: number; element: CellElement }>()
       const cellsToDelete: Path[] = []
@@ -156,12 +204,29 @@ class MergeCell implements IButtonMenu {
             continue
           }
 
-          // 移动单元格内容到基础单元格
-          for (const [, childPath] of Node.children(editor, path, { reverse: true })) {
-            Transforms.moveNodes(editor, {
-              to: Path.next(lastPath),
-              at: childPath,
-            })
+          const cellNode = Node.get(editor, path)
+
+          if (!isEmptyPlaceholderCell(editor, cellNode)) {
+            // 移动单元格内容到基础单元格
+            for (const [, childPath] of Node.children(editor, path, { reverse: true })) {
+              Transforms.moveNodes(editor, {
+                to: Path.next(lastPath),
+                at: childPath,
+              })
+              hasMovedContent = true
+            }
+          } else if (hasSelectionEndpointInPath(editor, path)) {
+            // 选区端点落在待删空占位格时，借道 basePath 再移除该占位段，
+            // 确保 merge 与 redo 回放均将选区安全迁入 basePath 而不泄漏至相邻单元格。
+            const placeholderTargetPath = Path.next(lastPath)
+
+            for (const [, childPath] of Node.children(editor, path, { reverse: true })) {
+              Transforms.moveNodes(editor, {
+                to: placeholderTargetPath,
+                at: childPath,
+              })
+              Transforms.removeNodes(editor, { at: placeholderTargetPath })
+            }
           }
 
           // 删除单元格
@@ -171,8 +236,22 @@ class MergeCell implements IButtonMenu {
         }
       }
 
+      if (baseCellIsEmptyPlaceholder && hasMovedContent && Editor.hasPath(editor, lastPath)) {
+        const updatedBaseCell = Node.get(editor, basePath)
+
+        if (SlateElement.isElement(updatedBaseCell) && updatedBaseCell.children.length > 1) {
+          Transforms.removeNodes(editor, { at: lastPath })
+        }
+      }
+
       // 为基础单元格设置正确的rowSpan和colSpan属性
       Transforms.setNodes<CellElement>(editor, { rowSpan: finalRowSpan, colSpan: finalColSpan }, { at: basePath })
+
+      // 跳过空占位格搬运时，Slate 删除节点可能将选区端点迁至相邻未选中单元格；
+      // 在同一合批事务内收敛选区回基础合并格，保证单步撤销与后续编辑隔离。
+      if (cellsToDelete.length > 0 && Editor.hasPath(editor, basePath)) {
+        Transforms.select(editor, Editor.end(editor, basePath))
+      }
     })
   }
 }
