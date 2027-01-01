@@ -774,6 +774,12 @@ importers:
         specifier: ^0.19.1
         version: 0.19.1
 
+  packages/plugin-html-source:
+    dependencies:
+      '@wangeditor-next/editor':
+        specifier: workspace:^
+        version: link:../editor
+
   packages/plugin-link-card:
     dependencies:
       '@wangeditor-next/editor':
