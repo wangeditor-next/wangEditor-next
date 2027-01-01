@@ -1,5 +1,17 @@
 # Change Log
 
+## 6.7.6
+
+### Patch Changes
+
+- @wangeditor-next/basic-modules@6.7.6
+- @wangeditor-next/code-highlight@6.7.6
+- @wangeditor-next/core@6.7.6
+- @wangeditor-next/list-module@6.7.6
+- @wangeditor-next/table-module@6.7.6
+- @wangeditor-next/upload-image-module@6.7.6
+- @wangeditor-next/video-module@6.7.6
+
 ## 6.7.5
 
 ### Patch Changes
