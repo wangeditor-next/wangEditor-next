@@ -31,31 +31,92 @@ export function cloneTableCellChildren(children: Descendant[]): Descendant[] {
   })
 }
 
-export function normalizeTableCellChildren(children: Descendant[]): Descendant[] {
-  const normalized: Descendant[] = []
-  let textRun: Descendant[] = []
+export function isTableCellInlineChild(editor: IDomEditor, child: Descendant): boolean {
+  return Text.isText(child) || (SlateElement.isElement(child) && editor.isInline(child))
+}
 
-  const flushTextRun = () => {
-    if (textRun.length === 0) {
+export interface TableCellChildLocation {
+  topIndex: number
+  innerPath: number[]
+}
+
+export interface NormalizedTableCellChildren {
+  children: Descendant[]
+  locations: Array<TableCellChildLocation | undefined>
+}
+
+export function normalizeTableCellChildrenWithLocations(
+  editor: IDomEditor,
+  children: Descendant[]
+): NormalizedTableCellChildren {
+  const normalized: Descendant[] = []
+  const locations: Array<TableCellChildLocation | undefined> = []
+  let inlineRun: Array<{ child: Descendant; oldIndex: number }> = []
+
+  const flushInlineRun = () => {
+    if (inlineRun.length === 0) {
       return
     }
 
-    normalized.push({ type: 'paragraph', children: textRun })
-    textRun = []
+    const paragraphChildren: Descendant[] = []
+    const innerIndices = new Map<number, number>()
+
+    inlineRun.forEach(({ child, oldIndex }) => {
+      if (SlateElement.isElement(child) && editor.isInline(child)) {
+        const previous = paragraphChildren[paragraphChildren.length - 1]
+
+        // Slate requires inline nodes to be surrounded by text nodes.
+        if (previous == null || !Text.isText(previous)) {
+          paragraphChildren.push({ text: '' })
+        }
+        innerIndices.set(oldIndex, paragraphChildren.length)
+        paragraphChildren.push(child)
+        return
+      }
+
+      innerIndices.set(oldIndex, paragraphChildren.length)
+      paragraphChildren.push(Text.isText(child) ? { ...child } : child)
+    })
+
+    const last = paragraphChildren[paragraphChildren.length - 1]
+
+    if (last != null && SlateElement.isElement(last) && editor.isInline(last)) {
+      paragraphChildren.push({ text: '' })
+    }
+
+    const topIndex = normalized.length
+
+    normalized.push({ type: 'paragraph', children: paragraphChildren })
+    inlineRun.forEach(({ oldIndex }) => {
+      locations[oldIndex] = { topIndex, innerPath: [innerIndices.get(oldIndex) || 0] }
+    })
+    inlineRun = []
   }
 
-  children.forEach(child => {
-    if (Text.isText(child)) {
-      textRun.push({ ...child })
+  children.forEach((child, oldIndex) => {
+    if (isTableCellInlineChild(editor, child)) {
+      inlineRun.push({ child, oldIndex })
       return
     }
 
-    flushTextRun()
+    flushInlineRun()
+    locations[oldIndex] = { topIndex: normalized.length, innerPath: [] }
     normalized.push(child)
   })
-  flushTextRun()
+  flushInlineRun()
 
-  return normalized.length > 0 ? normalized : createEmptyTableCell().children
+  if (normalized.length === 0) {
+    return { children: createEmptyTableCell().children, locations: [] }
+  }
+
+  return { children: normalized, locations }
+}
+
+export function normalizeTableCellChildren(
+  editor: IDomEditor,
+  children: Descendant[]
+): Descendant[] {
+  return normalizeTableCellChildrenWithLocations(editor, children).children
 }
 
 function hasSupportedInlineChildren(editor: IDomEditor, node: SlateElement): boolean {
@@ -102,7 +163,7 @@ export function isSupportedTableCellBlock(editor: IDomEditor, node: Descendant):
   return false
 }
 
-export function normalizeTableContent(content: Descendant[]): Descendant[] {
+export function normalizeTableContent(editor: IDomEditor, content: Descendant[]): Descendant[] {
   return content.map(node => {
     if (Text.isText(node)) {
       return node
@@ -111,11 +172,11 @@ export function normalizeTableContent(content: Descendant[]): Descendant[] {
     if (node.type === 'table-cell') {
       return {
         ...node,
-        children: normalizeTableCellChildren(node.children),
+        children: normalizeTableCellChildren(editor, node.children),
       }
     }
 
-    const children = normalizeTableContent(node.children)
+    const children = normalizeTableContent(editor, node.children)
 
     if (children.every((child, index) => child === node.children[index])) {
       return node
