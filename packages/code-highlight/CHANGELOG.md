@@ -1,5 +1,11 @@
 # Change Log
 
+## 6.7.6
+
+### Patch Changes
+
+- @wangeditor-next/core@6.7.6
+
 ## 6.7.5
 
 ### Patch Changes
