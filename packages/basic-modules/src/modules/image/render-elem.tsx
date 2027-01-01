@@ -210,9 +210,10 @@ function renderResizeContainer(
 
 function renderImage(elemNode: SlateElement, children: VNode[] | null, editor: IDomEditor): VNode {
   const {
-    src, alt = '', href = '', loading, style = {},
+    src, alt = '', href: link = '', loading, style = {},
   } = elemNode as ImageElement
   const { width = '', height = '' } = style
+  const href = DomEditor.getImageHref(link)
   const normalizedLoading = normalizeImageLoading(loading)
   const selected = DomEditor.isNodeSelected(editor, elemNode) // 图片是否选中
 

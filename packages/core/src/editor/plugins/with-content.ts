@@ -271,7 +271,7 @@ export const withContent = <T extends Editor>(editor: T) => {
   // 获取 html （去掉了格式化 2021.12.10）
   e.getHtml = (): string => {
     const { children = [] } = e
-    const { skipCacheTypes = ['list-item'] } = e.getConfig()
+    const { skipCacheTypes = ['list-item'], imageFigureExport, textStyleMode } = e.getConfig()
 
     const htmlList = children.map(child => {
       const nodeType = DomEditor.getNodeType(child)
@@ -284,12 +284,19 @@ export const withContent = <T extends Editor>(editor: T) => {
       // 尝试从缓存中获取
       const cached = NODE_TO_HTML.get(child)
 
-      if (cached) { return cached.toString() }
+      // A cached ancestor can include figures. Check the current modes even
+      // when this node is shared by two editors or has not been edited.
+      if (
+        cached && cached.imageFigureExport === imageFigureExport
+        && cached.textStyleMode === textStyleMode
+      ) {
+        return cached.html
+      }
 
       // 生成新的HTML并缓存
       const htmlStr = node2html(child, e)
 
-      NODE_TO_HTML.set(child, htmlStr)
+      NODE_TO_HTML.set(child, { html: htmlStr, imageFigureExport, textStyleMode })
       return htmlStr
     })
 

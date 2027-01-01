@@ -22,7 +22,7 @@ class ViewImageLink implements IButtonMenu {
 
     if (imageNode) {
       // 选区处于 image node
-      return (imageNode as ImageElement).href || ''
+      return DomEditor.getImageHref((imageNode as ImageElement).href)
     }
     return ''
   }
@@ -52,7 +52,7 @@ class ViewImageLink implements IButtonMenu {
     }
 
     // 查看链接
-    window.open(value, '_blank')
+    if (DomEditor.getImageHref(value)) { window.open(value, '_blank') }
   }
 }
 

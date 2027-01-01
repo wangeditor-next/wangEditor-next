@@ -28,6 +28,7 @@ import $, {
   walkTextNodes,
 } from '../utils/dom'
 import { Key } from '../utils/key'
+import { escapeHtmlAttribute, getImageHref, getImageHrefAttributes } from '../utils/sanitize-html'
 import { IS_CHROME, IS_FIREFOX } from '../utils/ua'
 import {
   EDITOR_TO_ELEMENT,
@@ -58,6 +59,10 @@ const isAfter = (node: DOMNode, otherNode: DOMNode): boolean => {
  * 自定义全局 command
  */
 export const DomEditor = {
+  escapeHtmlAttribute,
+  getImageHref,
+  getImageHrefAttributes,
+
   /**
    * Return the host window of the current editor.
    */
