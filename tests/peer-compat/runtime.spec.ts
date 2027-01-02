@@ -55,6 +55,10 @@ async function vueWritebackState(page: Page) {
 
   return {
     ...state,
+    // The wrapper emits update:modelValue and onChange from one synchronous onChange callback,
+    // so both channels record one value per editor change. Expose the pairing so collapsing
+    // adjacent repeats cannot hide a single-channel extra or missing write.
+    paired: state.updates.length === state.changes.length,
     updates: collapseRepeats(state.updates),
     changes: collapseRepeats(state.changes),
   }
@@ -205,6 +209,8 @@ test('Vue model writeback preserves the caret and undo history after user input'
   await editable.press('End')
   const before = await settleVueWrites(page)
 
+  expect(before.updates.length).toBe(before.changes.length)
+
   await editable.pressSequentially('X')
   await expect(editable).toHaveText('initialX')
   const edited = '<p>initialX</p>'
@@ -213,6 +219,7 @@ test('Vue model writeback preserves the caret and undo history after user input'
   await expect
     .poll(() => vueWritebackState(page))
     .toMatchObject({
+      paired: true,
       model: edited,
       html: edited,
       selection: { anchor: point, focus: point },
@@ -230,6 +237,7 @@ test('Vue model writeback preserves the caret and undo history after user input'
   await expect
     .poll(() => vueWritebackState(page))
     .toMatchObject({
+      paired: true,
       model: '<p>initial</p>',
       html: '<p>initial</p>',
       updates: collapseRepeats([...before.updates, edited, '<p>initial</p>']),
