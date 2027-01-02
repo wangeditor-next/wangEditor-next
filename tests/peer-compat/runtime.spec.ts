@@ -43,6 +43,58 @@ function vueState(page: Page) {
   return page.evaluate(() => (window as any).peerCompat.vueState())
 }
 
+// Core emits CHANGE for a content-unchanged set_selection too, so a redundant selection sync can
+// repeat the last written model value. Collapse consecutive repeats only: a missing, wrong, stale
+// or reordered value still fails, and the caret and undo assertions stay exact.
+function collapseRepeats(values: string[]) {
+  return values.filter((value, index) => index === 0 || value !== values[index - 1])
+}
+
+async function vueWritebackState(page: Page) {
+  const state = await vueState(page)
+
+  return {
+    ...state,
+    // The wrapper emits update:modelValue and onChange from one synchronous onChange callback,
+    // so both channels record one value per editor change. Expose the pairing so collapsing
+    // adjacent repeats cannot hide a single-channel extra or missing write.
+    paired: state.updates.length === state.changes.length,
+    updates: collapseRepeats(state.updates),
+    changes: collapseRepeats(state.changes),
+  }
+}
+
+// A key press moves the caret, and core syncs that selection on a 100 ms throttle and emits CHANGE
+// for it, so the wrapper writes the unchanged model value back. A snapshot taken right after the key
+// press can miss that write, which makes the expected sequence lose a leading entry. Wait until the
+// recorded writes stop growing across three reads 400 ms apart (the first read counts, so this
+// settles after about 800 ms), and return the state from the last read so the snapshot has no gap.
+async function settleVueWrites(page: Page) {
+  let state = await vueState(page)
+  let previous = state.updates.length + state.changes.length
+  let equal = 1
+
+  for (let attempt = 0; attempt < 25; attempt++) {
+    await page.waitForTimeout(400)
+    state = await vueState(page)
+    const current = state.updates.length + state.changes.length
+
+    if (current === previous) {
+      equal += 1
+
+      if (equal >= 3) {
+        return state
+      }
+    } else {
+      equal = 1
+    }
+
+    previous = current
+  }
+
+  throw new Error('Vue writeback did not settle before the snapshot')
+}
+
 test('Vue clears nonempty initial content on the first external empty value', async ({ page }) => {
   await page.evaluate(() => (window as any).peerCompat.mountVue())
   const editable = page.locator('#vue [contenteditable=true]')
@@ -155,7 +207,9 @@ test('Vue model writeback preserves the caret and undo history after user input'
 
   await expect(editable).toHaveText('initial')
   await editable.press('End')
-  const before = await vueState(page)
+  const before = await settleVueWrites(page)
+
+  expect(before.updates.length).toBe(before.changes.length)
 
   await editable.pressSequentially('X')
   await expect(editable).toHaveText('initialX')
@@ -163,13 +217,14 @@ test('Vue model writeback preserves the caret and undo history after user input'
   const point = { path: [0, 0], offset: 8 }
 
   await expect
-    .poll(() => vueState(page))
+    .poll(() => vueWritebackState(page))
     .toMatchObject({
+      paired: true,
       model: edited,
       html: edited,
       selection: { anchor: point, focus: point },
-      updates: [...before.updates, edited],
-      changes: [...before.changes, edited],
+      updates: collapseRepeats([...before.updates, edited]),
+      changes: collapseRepeats([...before.changes, edited]),
     })
   await page.evaluate(async html => {
     const api = (window as any).peerCompat
@@ -180,12 +235,13 @@ test('Vue model writeback preserves the caret and undo history after user input'
   }, edited)
   await expect(editable).toHaveText('initial')
   await expect
-    .poll(() => vueState(page))
+    .poll(() => vueWritebackState(page))
     .toMatchObject({
+      paired: true,
       model: '<p>initial</p>',
       html: '<p>initial</p>',
-      updates: [...before.updates, edited, '<p>initial</p>'],
-      changes: [...before.changes, edited, '<p>initial</p>'],
+      updates: collapseRepeats([...before.updates, edited, '<p>initial</p>']),
+      changes: collapseRepeats([...before.changes, edited, '<p>initial</p>']),
     })
 })
 
