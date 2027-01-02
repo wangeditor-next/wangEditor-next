@@ -63,18 +63,26 @@ async function vueWritebackState(page: Page) {
 // A key press moves the caret, and core syncs that selection on a 100 ms throttle and emits CHANGE
 // for it, so the wrapper writes the unchanged model value back. A snapshot taken right after the key
 // press can miss that write, which makes the expected sequence lose a leading entry. Wait until the
-// recorded writes stop growing and return the state from the last read, so the snapshot has no gap.
+// recorded writes stop growing across three reads 400 ms apart (the first read counts, so this
+// settles after about 800 ms), and return the state from the last read so the snapshot has no gap.
 async function settleVueWrites(page: Page) {
   let state = await vueState(page)
   let previous = state.updates.length + state.changes.length
+  let equal = 1
 
-  for (let attempt = 0; attempt < 40; attempt++) {
-    await page.waitForTimeout(250)
+  for (let attempt = 0; attempt < 25; attempt++) {
+    await page.waitForTimeout(400)
     state = await vueState(page)
     const current = state.updates.length + state.changes.length
 
     if (current === previous) {
-      return state
+      equal += 1
+
+      if (equal >= 3) {
+        return state
+      }
+    } else {
+      equal = 1
     }
 
     previous = current
