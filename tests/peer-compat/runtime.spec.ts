@@ -60,6 +60,29 @@ async function vueWritebackState(page: Page) {
   }
 }
 
+// A key press moves the caret, and core syncs that selection on a 100 ms throttle and emits CHANGE
+// for it, so the wrapper writes the unchanged model value back. A snapshot taken right after the key
+// press can miss that write, which makes the expected sequence lose a leading entry. Wait until the
+// recorded writes stop growing and return the state from the last read, so the snapshot has no gap.
+async function settleVueWrites(page: Page) {
+  let state = await vueState(page)
+  let previous = state.updates.length + state.changes.length
+
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await page.waitForTimeout(250)
+    state = await vueState(page)
+    const current = state.updates.length + state.changes.length
+
+    if (current === previous) {
+      return state
+    }
+
+    previous = current
+  }
+
+  throw new Error('Vue writeback did not settle before the snapshot')
+}
+
 test('Vue clears nonempty initial content on the first external empty value', async ({ page }) => {
   await page.evaluate(() => (window as any).peerCompat.mountVue())
   const editable = page.locator('#vue [contenteditable=true]')
@@ -172,7 +195,7 @@ test('Vue model writeback preserves the caret and undo history after user input'
 
   await expect(editable).toHaveText('initial')
   await editable.press('End')
-  const before = await vueState(page)
+  const before = await settleVueWrites(page)
 
   await editable.pressSequentially('X')
   await expect(editable).toHaveText('initialX')
